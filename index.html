@@ -1,0 +1,2293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ELIZA_SYSTEM_PORTAL</title>
+    <style>
+        /* Cursor: mouse qu (fallback to default so cursor is always visible) */
+        html, body { cursor: url("/mouse-qu-cursor.png") 0 0, auto; }
+        /* Existing styles remain exactly as you provided */
+        body { background: #050505; color: #00ff41; font-family: 'Courier New', monospace; margin: 0; height: 100vh; overflow: hidden; }
+        #main-view { height: 100vh; position: relative; display: flex; align-items: flex-start; justify-content: center; padding: 22px 60px; overflow-y: auto; box-sizing: border-box; }
+        #admin-btn { position: absolute; top: 86px; right: 60px; font-size: 0.8rem; color: #1a1a1a; border: 1px solid #1a1a1a; padding: 6px 12px; cursor: pointer; display: none; z-index: 300; }
+        #admin-btn:hover { color: #00ff41; border-color: #00ff41; }
+        /* PATIENT FILES (Frame_1 style) */
+        .pf-wrap {
+            width: 100%;
+            max-width: none;
+            /* fill the view so bottom bar can sit at bottom */
+            min-height: calc(100vh - 44px); /* matches #main-view top+bottom padding (22px + 22px) */
+            display: flex;
+            flex-direction: column;
+        }
+        .pf-topbar { width: 100%; border: 1px solid rgba(0, 255, 65, 0.55); display: flex; align-items: stretch; font-size: 0.75rem; letter-spacing: 1px; min-height: 30px; }
+        .pf-topbar .pf-left { display: flex; align-items: stretch; flex: 1; }
+        .pf-topbar .pf-tab { padding: 10px 16px; color: rgba(0, 255, 80, 0.8); cursor: pointer; user-select: none; text-decoration: none; }
+        .pf-topbar .pf-tab:hover { color: rgba(0, 255, 80, 0.8); }
+        /* spread tabs across the bar */
+        .pf-topbar .pf-left .pf-tab { flex: 1; text-align: center; display: flex; align-items: center; justify-content: center; }
+        /* active tab */
+        .pf-topbar .pf-tab.active{
+            background: rgba(0, 255, 65, 0.9);
+            color: rgba(0,0,0,0.9);
+        }
+        .pf-topbar .pf-lock{
+            margin-left: 8px;
+            color: #00ff41;               /* red icon */
+            opacity: 0.95;
+            display: inline-flex;
+            align-items: center;
+            transform: translateY(-0.5px);
+        }
+        .pf-topbar .pf-tab.active .pf-lock{ color: rgba(0,0,0,0.5); }
+        .pf-topbar .pf-tab.active .pf-lock svg{ filter: none; }
+        .pf-topbar .pf-lock svg{
+            width: 14px;
+            height: 14px;
+            stroke: currentColor;
+            fill: none;
+            stroke-width: 2;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+            filter:
+                drop-shadow(0 0 2px rgba(0,0,0,0.85))
+                drop-shadow(0 0 6px rgba(0, 255, 65, 0.25));
+        }
+        /* dividers between topbar items */
+        .pf-topbar .pf-left .pf-tab + .pf-tab { border-left: 3px solid rgba(0, 255, 65, 0.25); }
+        #topbar { position: sticky; top: 0; z-index: 250; background: #050505; }
+        #content { flex: 1; display: flex; flex-direction: column; }
+        /* Patients page: boxes/grid background (like chat dot grid); flex so bottombar stays at bottom */
+        .pf-patients-page {
+            flex: 1;
+            min-height: 0;
+            display: flex;
+            flex-direction: column;
+            background-color: #050505;
+            background-image:
+                linear-gradient(rgba(0, 255, 65, 0.06) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0, 255, 65, 0.06) 1px, transparent 1px);
+            background-size: 24px 24px;
+            overflow-x: hidden;
+            width: 100%;
+            box-sizing: border-box;
+        }
+        .pf-patients-page .pf-stage { flex: 1; min-height: 0; width: 100%; }
+        .pf-stage { margin-top: 60px; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 42px; align-items: start; box-sizing: border-box; width: 100%; }
+        .pf-grid-scroll { max-height: calc(100vh - 220px); overflow-y: auto; overflow-x: hidden; padding-right: 8px; min-width: 0; width: 100%; box-sizing: border-box; }
+        .pf-grid-scroll::-webkit-scrollbar { width: 8px; }
+        .pf-grid-scroll::-webkit-scrollbar-track { background: rgba(0,0,0,0.3); }
+        .pf-grid-scroll::-webkit-scrollbar-thumb { background: rgba(0, 255, 65, 0.5); border-radius: 0; }
+        .pf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: clamp(24px, 4vw, 60px) clamp(28px, 5vw, 70px); width: 100%; max-width: 100%; box-sizing: border-box; }
+        .pf-card { width: 100%; min-width: 0; height: 285px; border: 2px solid rgba(0, 255, 65, 0.55); position: relative; background: transparent; cursor: pointer; box-sizing: border-box; }
+        .pf-card.active { background: rgba(0, 255, 65, 0.9); border-color: rgba(0, 255, 65, 0.9); }
+        :root { --pf-meta-h: 55px; }
+        .pf-photo { width: 100%; height: calc(100% - var(--pf-meta-h)); object-fit: cover; filter: grayscale(100%); display: block; }
+        .pf-card.active .pf-photo { filter: grayscale(100%) contrast(115%); mix-blend-mode: multiply; opacity: 0.9; }
+        .pf-meta {
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            height: var(--pf-meta-h);
+            border-top: 1px solid rgba(0, 255, 65, 0.55);
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            font-size: 0.75rem;
+            line-height: 1.05;
+            padding: 3px 8px;
+            box-sizing: border-box;
+            color: rgba(0, 255, 80, 0.75);
+        }
+        .pf-card.active .pf-meta { border-top-color: rgba(0,0,0,0.35); color: rgba(0,0,0,1); }
+        .pf-case {
+            grid-column: 1 / 2;
+            align-self: start;
+            padding-top: 0;
+            color: inherit;
+            font-size: inherit;      /* keep font-size, only change line-height */
+            line-height: 3.05rem;    /* requested */
+            letter-spacing: 0px;
+        }
+        .pf-nameage {
+            grid-column: 2 / 3;
+            justify-self: stretch;
+            text-align: left;
+            color: inherit;
+            border-left: 1px solid rgba(0, 255, 65, 0.35);
+            padding-left: 8px;
+            font-size: inherit;      /* keep font-size, only change line-height */
+            line-height: 1.55rem;    /* requested */
+        }
+        .pf-card.active .pf-nameage { border-left-color: rgba(0,0,0,0.25); }
+        .pf-nameage .line { display: flex; gap: 5px; }
+        .pf-nameage .k { width: 52px; color: rgba(0, 255, 65, 0.45); }
+        .pf-card.active .pf-nameage .k { color: rgba(0,0,0,1); }
+
+        .pf-summary { width: 320px; border: 1px solid rgba(0, 255, 65, 0.55); box-sizing: border-box; min-width: 0; }
+        .pf-summary-h { padding: 14px 16px; border-bottom: 1px solid rgba(0, 255, 65, 0.35); font-size: 0.75rem; line-height: 1.2; color: rgba(0, 255, 80, 0.8); box-sizing: border-box; }
+        .pf-summary-b { padding: 16px; min-height: 410px; font-size: 0.75rem; line-height: 1.7; color: rgba(0, 255, 80, 0.65); white-space: pre-wrap; box-sizing: border-box; overflow-wrap: break-word; }
+        .pf-summary-b .label { color: rgba(0, 255, 80, 0.85); }
+        /* removed pf-side boxes */
+
+        .pf-bottombar {
+            margin-top: auto;
+            border: 1px solid rgba(0, 255, 65, 0.55);
+            height: 30px;                 /* match top bar height */
+            min-height: 30px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            font-size: 0.75rem;           /* match top bar font size */
+            letter-spacing: 1px;          /* match top bar tracking */
+            color: rgba(0, 255, 80, 0.65);   /* match top bar center tone */
+            padding: 0 16px;              /* match top bar horizontal padding feel */
+            box-sizing: border-box;
+        }
+        .pf-bottombar .right { position: absolute; right: 16px; }
+        .content-box { max-width: 750px; line-height: 1.8; text-align: left; letter-spacing: 1px; }
+        .sub-heading { color: #ffffff; font-weight: bold; }
+        .highlight { color: #fff; border-bottom: 1px solid #00ff41; padding-bottom: 2px; }
+        #admin-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.9); z-index: 5000; display: none; align-items: center; justify-content: center; }
+        #mail-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.35); z-index: 5000; display: none; align-items: center; justify-content: center; }
+        #patients-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.9); z-index: 5000; display: none; align-items: center; justify-content: center; }
+        .admin-window { width: 350px; border: 1px solid #00ff41; background: #050505; }
+        .admin-header { background: #00ff41; color: #050505; padding: 5px 10px; font-size: 0.7rem; font-weight: bold; display: flex; justify-content: space-between; }
+        .admin-body { padding: 30px; }
+        .admin-q input { width: 100%; background: transparent; border: 1px solid #1a1a1a; color: #00ff41; padding: 10px; outline: none; font-family: inherit; box-sizing: border-box; }
+        .admin-btn-final { width: 100%; background: #003300; border: none; color: #050505; padding: 12px; cursor: pointer; font-family: inherit; font-size: 0.7rem; margin-top: 10px; }
+        .admin-btn-final:hover { background: #00ff41; }
+
+        /* Mail auth window: RED */
+        #mail-overlay .admin-window { border: 1px solid #00ff41; }
+        #mail-overlay .admin-header { background: #00ff41; color: #050505; }
+        #mail-overlay .admin-q input { color: #00ff41; }
+        #mail-overlay .admin-btn-final { background: #006600; color: #050505; }
+        #mail-overlay .admin-btn-final:hover { background: rgba(0, 255, 65, 0.9); }
+
+        /* Mail locked: about-style UI in background at low opacity */
+        .mail-locked-bg {
+            opacity: 0.28;
+            pointer-events: none;
+        }
+
+        /* Patients Files lock window: green by default; red only after termination (see body.post-termination) */
+        #patients-overlay .admin-window { border: 1px solid #00ff41; }
+        #patients-overlay .admin-header { background: #00ff41; color: #050505; }
+        #patients-overlay .admin-q input { color: #00ff41; }
+        #patients-overlay .admin-q label { color: #00ff41; }
+        #patients-overlay .admin-btn-final { background: #006600; color: #050505; }
+        #patients-overlay .admin-btn-final:hover { background: rgba(0, 255, 65, 0.9); }
+        #patients-overlay #patients-msg-modal { color: #00ff41; }
+
+        /* MAIL: "editor" layout — RED */
+        .ic-frame{
+            width: 100%;
+            margin: 18px 0; /* bottom margin same as top */
+            border: 1px solid rgba(0, 255, 65, 0.65);
+            background: #050505;
+            display: flex;
+            flex-direction: column;
+            flex: 1;          /* stretch to bottom */
+            min-height: 0;    /* allow inner panes to scroll */
+            box-sizing: border-box;
+        }
+        .ic-tabbar{
+            display: flex;
+            align-items: stretch;
+            border-bottom: 1px solid rgba(0, 255, 65, 0.65);
+            height: 34px;
+            min-height: 34px;
+            box-sizing: border-box;
+        }
+        .ic-tab{
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 0 14px;
+            border-right: 1px solid rgba(0, 255, 65, 0.65);
+            color: rgba(0, 255, 80, 0.85);
+            user-select: none;
+            cursor: pointer;
+            font-size: 0.75rem;
+            letter-spacing: 1px;
+            white-space: nowrap;
+        }
+        .ic-tab .x{
+            opacity: 0.55;
+            font-weight: bold;
+            margin-left: 8px;
+        }
+        .ic-tab.active{
+            background: rgba(0, 255, 65, 0.9);
+            color: rgba(0,0,0,0.9);
+        }
+        .ic-mid{
+            flex: 1;
+            display: flex;
+            min-height: 0;
+        }
+        .ic-tree{
+            width: 260px;
+            border-right: 1px solid rgba(0, 255, 65, 0.65);
+            padding: 10px 10px;
+            box-sizing: border-box;
+            overflow: auto;
+            font-size: 0.78rem;
+            letter-spacing: 1px;
+            color: rgba(0, 255, 80, 0.85);
+        }
+        .ic-tree .repo{
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-weight: bold;
+            margin-bottom: 10px;
+        }
+        .ic-tree .node{
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 8px;
+            border-radius: 2px;
+            cursor: pointer;
+            user-select: none;
+        }
+        .ic-tree .node:hover{ background: rgba(0, 255, 65, 0.06); }
+        .ic-tree .node.active{ background: rgba(0, 255, 65, 0.12); }
+        .ic-tree .node.greyed{ opacity: 0.35; color: rgba(255,255,255,0.6); pointer-events: none; cursor: default; }
+        .ic-tree .node.greyed:hover{ background: transparent; }
+        .ic-tree .indent{ margin-left: 16px; }
+        .ic-tree .dim{ opacity: 0.65; }
+        .ic-tab.greyed{ opacity: 0.35; color: rgba(255,255,255,0.6); pointer-events: none; cursor: default; }
+        .ic-editor{
+            flex: 1;
+            overflow: auto;
+            padding: 10px 0;
+            box-sizing: border-box;
+            font-size: 0.82rem;
+            line-height: 1.45;
+            letter-spacing: 0.5px;
+        }
+        .ic-line{
+            display: flex;
+            align-items: stretch;
+            padding-right: 16px;
+            box-sizing: border-box;
+        }
+        .ic-ln{
+            width: 44px;
+            min-width: 44px;
+            text-align: right;
+            padding: 0 10px 0 0;
+            box-sizing: border-box;
+            color: rgba(0, 255, 65, 0.45);
+            user-select: none;
+        }
+        .ic-txt{
+            flex: 1;
+            white-space: pre;
+            color: rgba(0, 255, 80, 0.88);
+        }
+        .ic-line.active{ background: rgba(0, 255, 65, 0.08); }
+        .ic-line.active .ic-ln{
+            background: rgba(0, 255, 65, 0.9);
+            color: rgba(0,0,0,0.9);
+            padding-right: 10px;
+        }
+        .ic-redact{
+            background: #000;
+            color: #000;
+            border: 1px solid rgba(0, 255, 65, 0.12);
+            padding: 0 6px;
+            display: inline-block;
+            transform: translateY(-1px);
+        }
+        .ic-password{
+            color: #00ff41;
+            text-decoration: underline;
+            text-decoration-color: #00ff41;
+        }
+        .ic-statusbar{
+            border-top: 1px solid rgba(0, 255, 65, 0.65);
+            height: 26px;
+            min-height: 26px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 10px;
+            box-sizing: border-box;
+            font-size: 0.72rem;
+            letter-spacing: 1px;
+            color: rgba(0, 255, 80, 0.8);
+        }
+        .ic-statusbar .dim{ opacity: 0.65; }
+
+        /* WINDOWS84 BOOT SCREEN */
+        #windows84-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: #000;
+            z-index: 2500;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Courier New', monospace;
+            color: #00ff41;
+            overflow: hidden;
+        }
+        #windows84-overlay.active { display: flex; }
+        .windows84-container {
+            position: relative;
+            width: calc(100vw - 120px);
+            height: calc(100vh - 44px);
+            max-width: none;
+            padding: 60px 80px;
+            box-sizing: border-box;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+        .windows84-scanlines {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            background: repeating-linear-gradient(
+                to bottom,
+                rgba(0,0,0,0.2) 0px,
+                rgba(0,0,0,0.2) 1px,
+                rgba(0,0,0,0) 2px,
+                rgba(0,0,0,0) 4px
+            );
+            opacity: 0.7;
+            mix-blend-mode: multiply;
+        }
+        .windows84-warning {
+            text-align: center;
+            font-size: 0.7rem;
+            letter-spacing: 2px;
+            color: #00ff41;
+            text-shadow: 
+                0 0 8px rgba(255,51,51,0.8),
+                0 0 16px rgba(255,51,51,0.4);
+            margin-bottom: 50px;
+            font-weight: bold;
+        }
+        .windows84-logo {
+            text-align: center;
+            margin-bottom: 20px;
+            position: relative;
+            width: 100%;
+        }
+        .windows84-logo-img {
+            display: block;
+            margin: 0 auto;
+            max-width: min(520px, 90vw);
+            max-height: 280px;
+            width: auto;
+            height: auto;
+            object-fit: contain;
+        }
+        .windows84-logo::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background: repeating-linear-gradient(
+                to bottom,
+                transparent 0px,
+                transparent 2px,
+                rgba(0,0,0,0.15) 3px,
+                rgba(0,0,0,0.15) 4px,
+                transparent 5px
+            );
+            pointer-events: none;
+        }
+        .windows84-subtitle {
+            text-align: center;
+            font-size: 0.9rem;
+            letter-spacing: 3px;
+            color: #00ff41;
+            margin-bottom: 50px;
+            opacity: 0.9;
+            width: 100%;
+            max-width: 100%;
+        }
+        .windows84-loading-text {
+            text-align: center;
+            font-size: 1rem;
+            letter-spacing: 3px;
+            color: #00ff41;
+            margin-bottom: 30px;
+            width: 100%;
+            max-width: 100%;
+        }
+        .windows84-progress {
+            width: 100%;
+            max-width: 600px;
+            height: 16px;
+            border: 2px solid #00ff41;
+            box-shadow: 
+                0 0 8px rgba(0,255,65,0.4),
+                inset 0 0 8px rgba(0,255,65,0.1);
+            background: transparent;
+            position: relative;
+            overflow: hidden;
+            margin-top: 36px;
+            margin-bottom: 60px;
+        }
+        .windows84-progress-fill {
+            height: 100%;
+            width: 0%;
+            background: repeating-linear-gradient(
+                90deg,
+                #00ff41 0px,
+                #00ff41 4px,
+                transparent 4px,
+                transparent 8px
+            );
+            box-shadow: 0 0 12px rgba(0,255,65,0.6);
+            animation: windows84Progress 3s linear forwards;
+        }
+        @keyframes windows84Progress {
+            from { width: 0%; }
+            to { width: 100%; }
+        }
+        .windows84-version {
+            position: absolute;
+            bottom: 30px;
+            left: 30px;
+            font-size: 0.75rem;
+            letter-spacing: 2px;
+            color: #00ff41;
+            opacity: 0.8;
+        }
+        .windows84-signature {
+            position: absolute;
+            bottom: 30px;
+            right: 30px;
+            font-size: 0.75rem;
+            letter-spacing: 2px;
+            color: #00ff41;
+            opacity: 0.6;
+            font-style: italic;
+        }
+
+        /* ABOUT PAGE - TERMINAL/CODE EDITOR STYLE — RED */
+        .about-terminal {
+            width: 100%;
+            min-height: calc(100vh - 52px);
+            position: relative;
+            background: #000;
+            color: #00ff41;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            padding: 22px 6px 0 0;
+            box-sizing: border-box;
+        }
+        .about-terminal::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background-image:
+                linear-gradient(rgba(255,255,255,0.04) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255,255,255,0.04) 1px, transparent 1px);
+            background-size: 24px 24px;
+            pointer-events: none;
+            z-index: 0;
+        }
+        .about-code-bg {
+            position: absolute;
+            inset: 0;
+            overflow: hidden;
+            pointer-events: none;
+            opacity: 0.3;
+        }
+        .about-code-bg-left {
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: 200px;
+            height: 100%;
+            font-size: 0.7rem;
+            line-height: 1.4;
+            white-space: pre;
+            color: #00ff41;
+            animation: codeScrollLeft 30s linear infinite;
+        }
+        .about-code-bg-right {
+            position: absolute;
+            right: 0;
+            top: 0;
+            width: 200px;
+            height: 100%;
+            font-size: 0.7rem;
+            line-height: 1.4;
+            white-space: pre;
+            color: #00ff41;
+            animation: codeScrollRight 25s linear infinite;
+        }
+        @keyframes codeScrollLeft {
+            0% { transform: translateY(0); }
+            100% { transform: translateY(-50%); }
+        }
+        @keyframes codeScrollRight {
+            0% { transform: translateY(-50%); }
+            100% { transform: translateY(0); }
+        }
+        .about-compiling-window {
+            position: relative;
+            width: 100%;
+            height: calc(100vh - 52px); /* align with topbar, use full height below it */
+            border: 3px solid #00ff41;
+            background: #000;
+            background-image:
+                linear-gradient(rgba(255,255,255,0.05) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255,255,255,0.05) 1px, transparent 1px);
+            background-size: 22px 22px;
+            z-index: 20;
+            display: flex;
+            flex-direction: column;
+        }
+        .about-window-header {
+            background: rgba(0, 255, 65, 0.2);
+            border-bottom: 2px solid #00ff41;
+            padding: 12px 20px;
+            font-size: 1.1rem;
+            font-weight: bold;
+            letter-spacing: 2px;
+            color: #00ff41;
+            text-align: center;
+        }
+        .about-window-content {
+            padding: 5.5rem 25px 25px 25px;
+            font-family: 'Courier New', monospace;
+            color: #00ff41;
+            flex: 1;
+            overflow-y: auto;
+        }
+        .about-ascii-art {
+            margin: 0 0 30px 0;
+            padding: 1rem 1.25rem;
+            font-size: 0.7rem;
+            line-height: 1.15;
+            white-space: pre;
+            font-family: 'Courier New', 'Courier', monospace;
+            color: #fff;
+            background: transparent;
+            border: 3px dashed rgba(255, 255, 255, 0.7);
+            overflow-x: auto;
+            letter-spacing: 0;
+            word-spacing: 0;
+            display: inline-block;
+            width: fit-content;
+            max-width: 100%;
+            box-sizing: border-box;
+        }
+        .about-welcome-text {
+            font-size: 1rem;
+            line-height: 1.6;
+            white-space: pre-wrap;
+            margin: 5rem 0 30px 15rem;
+            text-align: left;
+            max-width: 58ch;
+            padding: 1rem 1.25rem;
+            box-sizing: border-box;
+            position: relative;
+            background: transparent;
+        }
+        .about-welcome-text::before {
+            content: '';
+            position: absolute;
+            inset: -2px;
+            padding: 2px;
+            border-radius: 0;
+            background: repeating-linear-gradient(90deg, rgba(0, 255, 65, 0.6) 0, rgba(0, 255, 65, 0.6) 8px, transparent 8px, transparent 16px),
+                        repeating-linear-gradient(180deg, rgba(0, 255, 65, 0.6) 0, rgba(0, 255, 65, 0.6) 8px, transparent 8px, transparent 16px),
+                        repeating-linear-gradient(270deg, rgba(0, 255, 65, 0.6) 0, rgba(0, 255, 65, 0.6) 8px, transparent 8px, transparent 16px),
+                        repeating-linear-gradient(0deg, rgba(0, 255, 65, 0.6) 0, rgba(0, 255, 65, 0.6) 8px, transparent 8px, transparent 16px);
+            background-size: 100% 2px, 2px 100%, 100% 2px, 2px 100%;
+            background-position: 0 0, 100% 0, 100% 100%, 0 100%;
+            background-repeat: repeat-x, repeat-y, repeat-x, repeat-y;
+            -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+            mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+            -webkit-mask-composite: xor;
+            mask-composite: exclude;
+            animation: about-welcome-dash-move 0.6s linear infinite;
+            pointer-events: none;
+        }
+        @keyframes about-welcome-dash-move {
+            to { background-position: 16px 0, 100% 16px, -16px 100%, 0 -16px; }
+        }
+        .about-welcome-text::after {
+            content: '';
+            position: absolute;
+            right: -130px;
+            bottom: -145px;
+            width: 200px;
+            height: 2px;
+            background: repeating-linear-gradient(90deg, rgba(0, 255, 65, 0.6) 0, rgba(0, 255, 65, 0.6) 8px, transparent 8px, transparent 16px);
+            background-size: 16px 2px;
+            transform-origin: 100% 100%;
+            transform: rotate(48deg);
+            animation: about-welcome-connector-dash 0.6s linear infinite;
+        }
+        @keyframes about-welcome-connector-dash {
+            to { background-position: 16px 0; }
+        }
+        /* Bio row: text under welcome, same alignment and font size; card to the right */
+        .about-identity-row {
+            display: flex;
+            align-items: flex-start;
+            gap: 2rem;
+            margin: 10rem 12rem 30px 15rem;
+            max-width: 100%;
+        }
+        .about-identity-bio {
+            font-size: 0.85rem;
+            line-height: 1.6;
+            color: #fff;
+            max-width: 58ch;
+            flex: 1 1 auto;
+            text-align: left;
+        }
+        .about-identity-bio p {
+            margin: 0 0 0.6em 0;
+        }
+        .about-identity-bio p:last-child {
+            margin-bottom: 0;
+        }
+        .about-identity-bio-name {
+            font-weight: bold;
+            color: #00ff41;
+        }
+        /* Retro Mac/HyperCard-style "Who am I" identity card (red theme) */
+        .about-identity-card {
+            width: 100%;
+            max-width: 340px;
+            margin: 0;
+            flex-shrink: 0;
+            background: rgba(5, 5, 5, 0.95);
+            box-shadow: inset 0 0 0 1px rgba(0, 255, 65, 0.4), 0 0 10px rgba(0, 255, 65, 0.7), 0 0 0 2px rgba(0, 0, 0, 0.1);
+            font-family: 'Chicago', 'Geneva', 'Courier New', monospace;
+            color: #00ff41;
+            overflow: visible;
+            transform: scale(0.75);
+            transform-origin: top center;
+            position: relative;
+        }
+        .about-identity-card::before {
+            content: '';
+            position: absolute;
+            inset: -18px;
+            padding: 2px;
+            border-radius: 0;
+            background: repeating-linear-gradient(90deg, rgba(0, 255, 65, 0.6) 0, rgba(0, 255, 65, 0.6) 8px, transparent 8px, transparent 16px),
+                        repeating-linear-gradient(180deg, rgba(0, 255, 65, 0.6) 0, rgba(0, 255, 65, 0.6) 8px, transparent 8px, transparent 16px),
+                        repeating-linear-gradient(270deg, rgba(0, 255, 65, 0.6) 0, rgba(0, 255, 65, 0.6) 8px, transparent 8px, transparent 16px),
+                        repeating-linear-gradient(0deg, rgba(0, 255, 65, 0.6) 0, rgba(0, 255, 65, 0.6) 8px, transparent 8px, transparent 16px);
+            background-size: 100% 2px, 2px 100%, 100% 2px, 2px 100%;
+            background-position: 0 0, 100% 0, 100% 100%, 0 100%;
+            background-repeat: repeat-x, repeat-y, repeat-x, repeat-y;
+            -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+            mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+            -webkit-mask-composite: xor;
+            mask-composite: exclude;
+            animation: about-welcome-dash-move 0.6s linear infinite;
+            pointer-events: none;
+        }
+        .about-identity-card .card-title-bar {
+            background: repeating-linear-gradient(90deg, rgba(0, 255, 65, 0.35) 0, rgba(0, 255, 65, 0.35) 1px, rgba(0, 255, 65, 0.2) 1px, rgba(0, 255, 65, 0.2) 2px);
+            padding: 10px 14px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            min-height: 36px;
+            box-sizing: border-box;
+            border-bottom: 2px solid rgba(0, 255, 65, 0.5);
+        }
+        .about-identity-card .card-title-bar .card-title {
+            flex: 1;
+            text-align: center;
+            font-size: 0.95rem;
+            font-weight: bold;
+            letter-spacing: 0.5px;
+            color: #00ff41;
+        }
+        .about-identity-card .card-image-wrap {
+            background: #0a0a0a;
+            overflow: visible;
+        }
+        .about-identity-card .card-portrait {
+            width: 340px;
+            height: auto;
+            display: block;
+            vertical-align: top;
+            object-fit: cover;
+            object-position: center top;
+        }
+        .about-identity-card .card-body {
+            padding: 0;
+            font-size: 0.8rem;
+            line-height: 1.5;
+            background: transparent;
+        }
+        .about-identity-card .card-text-holder {
+            width: 100%;
+            box-sizing: border-box;
+            border: 2px solid rgba(0, 255, 65, 0.7);
+            border-left: none;
+            border-right: none;
+            padding: 14px 18px;
+            color: #00ff41;
+            background: repeating-linear-gradient(90deg, rgba(0, 255, 65, 0.35) 0, rgba(0, 255, 65, 0.35) 1px, rgba(0, 255, 65, 0.2) 1px, rgba(0, 255, 65, 0.2) 2px);
+        }
+        .about-identity-card .card-text-holder p {
+            margin: 0 0 0.5em 0;
+            font-size: 0.8rem;
+            line-height: 1.5;
+        }
+        .about-identity-card .card-text-holder p:last-child {
+            margin-bottom: 0;
+        }
+        .about-identity-card::after {
+            content: '';
+            position: absolute;
+            left: -73px;
+            bottom:-240px;
+            width: 330px;
+            height: 2px;
+            background: repeating-linear-gradient(90deg, rgba(0, 255, 65, 0.6) 0, rgba(0, 255, 65, 0.6) 8px, transparent 8px, transparent 16px);
+            background-size: 16px 2px;
+            transform-origin: 0% 100%;
+            transform: rotate(-42deg);
+            animation: about-welcome-connector-dash 0.6s linear infinite;
+            pointer-events: none;
+        }
+
+        /* After termination: everything red (welcome, connector lines, prof card + shadow) */
+        body.post-termination .pf-topbar { border-color: rgba(255, 60, 60, 0.55) !important; }
+        body.post-termination .pf-topbar .pf-tab { color: rgba(255, 80, 80, 0.9) !important; }
+        body.post-termination .pf-topbar .pf-tab:hover { color: rgba(255, 80, 80, 0.9) !important; }
+        body.post-termination .pf-topbar .pf-tab.active { background: rgba(255, 60, 60, 0.9) !important; color: rgba(0,0,0,0.9) !important; }
+        body.post-termination .pf-topbar .pf-left .pf-tab + .pf-tab { border-left-color: rgba(255, 60, 60, 0.25) !important; }
+        body.post-termination .pf-topbar .pf-lock { color: #ff6060 !important; }
+        body.post-termination .about-welcome-text::before {
+            background: repeating-linear-gradient(90deg, rgba(255, 60, 60, 0.6) 0, rgba(255, 60, 60, 0.6) 8px, transparent 8px, transparent 16px),
+                        repeating-linear-gradient(180deg, rgba(255, 60, 60, 0.6) 0, rgba(255, 60, 60, 0.6) 8px, transparent 8px, transparent 16px),
+                        repeating-linear-gradient(270deg, rgba(255, 60, 60, 0.6) 0, rgba(255, 60, 60, 0.6) 8px, transparent 8px, transparent 16px),
+                        repeating-linear-gradient(0deg, rgba(255, 60, 60, 0.6) 0, rgba(255, 60, 60, 0.6) 8px, transparent 8px, transparent 16px) !important;
+        }
+        body.post-termination .about-welcome-text::after {
+            background: repeating-linear-gradient(90deg, rgba(255, 60, 60, 0.6) 0, rgba(255, 60, 60, 0.6) 8px, transparent 8px, transparent 16px) !important;
+        }
+        body.post-termination .about-identity-card {
+            box-shadow: inset 0 0 0 1px rgba(255, 60, 60, 0.4), 0 0 10px rgba(255, 60, 60, 0.7), 0 0 0 2px rgba(0, 0, 0, 0.1) !important;
+            color: #ff6060 !important;
+        }
+        body.post-termination .about-identity-card::before {
+            background: repeating-linear-gradient(90deg, rgba(255, 60, 60, 0.6) 0, rgba(255, 60, 60, 0.6) 8px, transparent 8px, transparent 16px),
+                        repeating-linear-gradient(180deg, rgba(255, 60, 60, 0.6) 0, rgba(255, 60, 60, 0.6) 8px, transparent 8px, transparent 16px),
+                        repeating-linear-gradient(270deg, rgba(255, 60, 60, 0.6) 0, rgba(255, 60, 60, 0.6) 8px, transparent 8px, transparent 16px),
+                        repeating-linear-gradient(0deg, rgba(255, 60, 60, 0.6) 0, rgba(255, 60, 60, 0.6) 8px, transparent 8px, transparent 16px) !important;
+        }
+        body.post-termination .about-identity-card::after {
+            background: repeating-linear-gradient(90deg, rgba(255, 60, 60, 0.6) 0, rgba(255, 60, 60, 0.6) 8px, transparent 8px, transparent 16px) !important;
+        }
+        body.post-termination .about-identity-card .card-title-bar {
+            background: repeating-linear-gradient(90deg, rgba(255, 60, 60, 0.35) 0, rgba(255, 60, 60, 0.35) 1px, rgba(255, 60, 60, 0.2) 1px, rgba(255, 60, 60, 0.2) 2px) !important;
+            border-bottom-color: rgba(255, 60, 60, 0.5) !important;
+        }
+        body.post-termination .about-identity-card .card-title { color: #ff6060 !important; }
+        body.post-termination .about-identity-card .card-portrait {
+            box-shadow: 0 0 20px rgba(255, 60, 60, 0.6), 0 0 40px rgba(255, 60, 60, 0.3) !important;
+            filter: grayscale(100%) brightness(1.4) contrast(1.1);
+        }
+        body.post-termination .about-identity-card .card-text-holder {
+            border-color: rgba(255, 60, 60, 0.7) !important;
+            color: #ff6060 !important;
+            background: repeating-linear-gradient(90deg, rgba(255, 60, 60, 0.35) 0, rgba(255, 60, 60, 0.35) 1px, rgba(255, 60, 60, 0.2) 1px, rgba(255, 60, 60, 0.2) 2px) !important;
+        }
+        body.post-termination .about-identity-bio-name { color: #ff6060 !important; }
+        body.post-termination .about-participation-frame::before {
+            background: repeating-linear-gradient(90deg, rgba(255, 60, 60, 0.6) 0, rgba(255, 60, 60, 0.6) 8px, transparent 8px, transparent 16px),
+                        repeating-linear-gradient(180deg, rgba(255, 60, 60, 0.6) 0, rgba(255, 60, 60, 0.6) 8px, transparent 8px, transparent 16px),
+                        repeating-linear-gradient(270deg, rgba(255, 60, 60, 0.6) 0, rgba(255, 60, 60, 0.6) 8px, transparent 8px, transparent 16px),
+                        repeating-linear-gradient(0deg, rgba(255, 60, 60, 0.6) 0, rgba(255, 60, 60, 0.6) 8px, transparent 8px, transparent 16px) !important;
+        }
+        body.post-termination .about-window-header { background: rgba(255, 60, 60, 0.2) !important; border-bottom-color: #ff6060 !important; color: #ff6060 !important; }
+        body.post-termination .about-section-nav .about-nav-header { color: #000 !important; }
+        body.post-termination .about-nav-link { border-color: #fff !important; color: #fff !important; }
+        body.post-termination .about-nav-link.active { background: #ff6060 !important; color: #000 !important; }
+        body.post-termination .about-ascii-art { color: #fff !important; border-color: rgba(255,255,255,0.7) !important; }
+        body.post-termination .about-text-content { color: #ff6060 !important; }
+        body.post-termination .about-start-btn { border-color: #fff !important; color: #fff !important; }
+        body.post-termination .about-start-btn:hover { background: rgba(255, 255, 255, 0.2) !important; }
+        body.post-termination .about-ascii-below-btn { color: #ff6060 !important; }
+        body.post-termination .about-compiling-window { border-color: #ff6060 !important; }
+        body.post-termination .about-window-content { color: #ff6060 !important; }
+        /* About: scrollbar and text effect (typing cursor + code scroll) red after termination */
+        body.post-termination .about-window-content::-webkit-scrollbar-thumb { background: #ff6060 !important; }
+        body.post-termination .about-text-content .about-typing-cursor { background: #ff6060 !important; }
+        body.post-termination .about-code-bg-left,
+        body.post-termination .about-code-bg-right { color: #ff6060 !important; }
+        /* Main page: body and highlights red after termination */
+        body.post-termination { color: #ff6060 !important; }
+        body.post-termination .highlight { border-bottom-color: #ff6060 !important; }
+        body.post-termination .content-box { color: #ff6060 !important; }
+        /* Patients page: red after termination */
+        body.post-termination .pf-patients-page {
+            background-image:
+                linear-gradient(rgba(255, 60, 60, 0.06) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255, 60, 60, 0.06) 1px, transparent 1px) !important;
+        }
+        body.post-termination .pf-grid-scroll::-webkit-scrollbar-thumb { background: rgba(255, 60, 60, 0.5) !important; }
+        body.post-termination .pf-card { border-color: rgba(255, 60, 60, 0.55) !important; }
+        body.post-termination .pf-card.active { background: rgba(255, 60, 60, 0.9) !important; border-color: rgba(255, 60, 60, 0.9) !important; }
+        body.post-termination .pf-card .pf-meta { border-top-color: rgba(255, 60, 60, 0.55) !important; color: rgba(255, 80, 80, 0.75) !important; }
+        body.post-termination .pf-card.active .pf-meta { border-top-color: rgba(0,0,0,0.35) !important; color: rgba(0,0,0,1) !important; }
+        body.post-termination .pf-nameage { border-left-color: rgba(255, 60, 60, 0.35) !important; }
+        body.post-termination .pf-card.active .pf-nameage { border-left-color: rgba(0,0,0,0.25) !important; }
+        body.post-termination .pf-nameage .k { color: rgba(255, 60, 60, 0.45) !important; }
+        body.post-termination .pf-card.active .pf-nameage .k { color: rgba(0,0,0,1) !important; }
+        body.post-termination .pf-summary { border-color: rgba(255, 60, 60, 0.55) !important; }
+        body.post-termination .pf-summary-h { border-bottom-color: rgba(255, 60, 60, 0.35) !important; color: rgba(255, 80, 80, 0.8) !important; }
+        body.post-termination .pf-summary-b { color: rgba(255, 80, 80, 0.65) !important; }
+        body.post-termination .pf-summary-b .label { color: rgba(255, 80, 80, 0.85) !important; }
+        body.post-termination .pf-bottombar { border-color: rgba(255, 60, 60, 0.55) !important; color: rgba(255, 80, 80, 0.65) !important; }
+        body.post-termination .pf-bottombar .right { color: inherit !important; }
+        body.post-termination #patients-overlay { background: rgba(20, 0, 0, 0.92) !important; }
+        body.post-termination #patients-overlay .admin-window { border-color: #ff6060 !important; background: #050505 !important; }
+        body.post-termination #patients-overlay .admin-header { background: #ff6060 !important; color: #050505 !important; }
+        body.post-termination #patients-overlay .admin-header span { color: #050505 !important; }
+        body.post-termination #patients-overlay .admin-body { color: #ff6060 !important; }
+        body.post-termination #patients-overlay .admin-q input { color: #ff6060 !important; border-color: rgba(255, 60, 60, 0.4) !important; }
+        body.post-termination #patients-overlay .admin-btn-final { background: #660000 !important; color: #050505 !important; }
+        body.post-termination #patients-overlay .admin-btn-final:hover { background: rgba(255, 60, 60, 0.9) !important; }
+        body.post-termination #patients-overlay .admin-q label { color: #ff6060 !important; }
+        body.post-termination #patients-overlay #patients-msg-modal { color: #ff6060 !important; }
+        /* Mail page (auth overlay + internal comms) red after termination */
+        body.post-termination #mail-overlay .admin-window { border-color: #ff6060 !important; }
+        body.post-termination #mail-overlay .admin-header { background: #ff6060 !important; color: #050505 !important; }
+        body.post-termination #mail-overlay .admin-q input { color: #ff6060 !important; }
+        body.post-termination #mail-overlay .admin-btn-final { background: #660000 !important; color: #050505 !important; }
+        body.post-termination #mail-overlay .admin-btn-final:hover { background: rgba(255, 60, 60, 0.9) !important; }
+        body.post-termination #mail-overlay #mail-msg-modal { color: #ff6060 !important; }
+        body.post-termination .ic-frame { border-color: rgba(255, 60, 60, 0.65) !important; }
+        body.post-termination .ic-tabbar { border-bottom-color: rgba(255, 60, 60, 0.65) !important; }
+        body.post-termination .ic-tab { border-right-color: rgba(255, 60, 60, 0.65) !important; color: rgba(255, 80, 80, 0.85) !important; }
+        body.post-termination .ic-tab.active { background: rgba(255, 60, 60, 0.9) !important; color: rgba(0,0,0,0.9) !important; }
+        body.post-termination .ic-tree { border-right-color: rgba(255, 60, 60, 0.65) !important; color: rgba(255, 80, 80, 0.85) !important; }
+        body.post-termination .ic-tree .node:hover { background: rgba(255, 60, 60, 0.06) !important; }
+        body.post-termination .ic-tree .node.active { background: rgba(255, 60, 60, 0.12) !important; }
+        body.post-termination .ic-ln { color: rgba(255, 60, 60, 0.45) !important; }
+        body.post-termination .ic-txt { color: rgba(255, 80, 80, 0.88) !important; }
+        body.post-termination .ic-line.active { background: rgba(255, 60, 60, 0.08) !important; }
+        body.post-termination .ic-line.active .ic-ln { background: rgba(255, 60, 60, 0.9) !important; color: rgba(0,0,0,0.9) !important; }
+        body.post-termination .ic-redact { border-color: rgba(255, 60, 60, 0.12) !important; }
+        body.post-termination .ic-password { color: #ff6060 !important; text-decoration-color: #ff6060 !important; }
+        body.post-termination .ic-statusbar { border-top-color: rgba(255, 60, 60, 0.65) !important; color: rgba(255, 80, 80, 0.8) !important; }
+
+        .about-participation-row {
+            margin: 5rem 0 30px 15rem;
+            max-width: 100%;
+            display: flex;
+        }
+        .about-participation-frame {
+            font-size: 0.85rem;
+            line-height: 1.6;
+            text-align: left;
+            color: #fff;
+            max-width: 58ch;
+            margin: 0;
+            padding: 1rem 1.25rem;
+            box-sizing: border-box;
+            position: relative;
+            background: transparent;
+        }
+        .about-participation-frame::before {
+            content: '';
+            position: absolute;
+            inset: -2px;
+            padding: 2px;
+            border-radius: 0;
+            background: repeating-linear-gradient(90deg, rgba(0, 255, 65, 0.6) 0, rgba(0, 255, 65, 0.6) 8px, transparent 8px, transparent 16px),
+                        repeating-linear-gradient(180deg, rgba(0, 255, 65, 0.6) 0, rgba(0, 255, 65, 0.6) 8px, transparent 8px, transparent 16px),
+                        repeating-linear-gradient(270deg, rgba(0, 255, 65, 0.6) 0, rgba(0, 255, 65, 0.6) 8px, transparent 8px, transparent 16px),
+                        repeating-linear-gradient(0deg, rgba(0, 255, 65, 0.6) 0, rgba(0, 255, 65, 0.6) 8px, transparent 8px, transparent 16px);
+            background-size: 100% 2px, 2px 100%, 100% 2px, 2px 100%;
+            background-position: 0 0, 100% 0, 100% 100%, 0 100%;
+            background-repeat: repeat-x, repeat-y, repeat-x, repeat-y;
+            -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+            mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+            -webkit-mask-composite: xor;
+            mask-composite: exclude;
+            animation: about-welcome-dash-move 0.6s linear infinite;
+            pointer-events: none;
+        }
+        .about-participation-frame p {
+            margin: 0 0 0.6em 0;
+        }
+        .about-participation-frame p:last-of-type {
+            margin-bottom: 0;
+        }
+        .about-participation-frame ul {
+            margin: 0.5em 0 0 0;
+            padding-left: 1.5em;
+        }
+        .about-participation-frame li {
+            margin-bottom: 0.35em;
+        }
+        .about-text-content {
+            font-size: 0.85rem;
+            line-height: 1.6;
+            white-space: pre-wrap;
+            text-align: left;
+            max-width: 58ch;
+            margin: 0 auto;
+        }
+        .about-text-content .about-typing-cursor {
+            display: inline-block;
+            width: 2px;
+            height: 1em;
+            background: #00ff41;
+            margin-left: 2px;
+            vertical-align: text-bottom;
+            animation: aboutCursorBlink 0.8s step-end infinite;
+        }
+        @keyframes aboutCursorBlink {
+            50% { opacity: 0; }
+        }
+        .about-start-btn {
+            display: inline-block;
+            margin-top: 2rem;
+            padding: 12px 28px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.9rem;
+            letter-spacing: 2px;
+            color: #fff;
+            background: transparent;
+            border: 2px solid #fff;
+            cursor: pointer;
+            text-decoration: none;
+            transition: background 0.2s, color 0.2s;
+        }
+        .about-start-btn:hover {
+            background: rgba(255, 255, 255, 0.2);
+            color: #fff;
+        }
+        .about-ascii-below-btn {
+            margin: 2rem 0 0 0;
+            padding: 0;
+            font-size: 0.85rem;
+            line-height: 1.15;
+            white-space: pre;
+            font-family: 'Courier New', 'Courier', monospace;
+            color: #00ff41;
+            background: transparent;
+            text-align: center;
+            display: block;
+        }
+        .about-window-content::-webkit-scrollbar {
+            width: 8px;
+        }
+        .about-window-content::-webkit-scrollbar-track {
+            background: #000;
+        }
+        .about-window-content::-webkit-scrollbar-thumb {
+            background: #00ff41;
+            border-radius: 0;
+        }
+
+        /* ABOUT SECTION NAV - inside about UI, top-left of compiling window (Frame 4 style) */
+        .about-section-nav {
+            position: absolute;
+            top: 70px;
+            left: 12px;
+            z-index: 30;
+            font-family: 'Courier New', monospace;
+            font-size: 0.95rem;
+            letter-spacing: 1.5px;
+            filter: drop-shadow(0 0 1px rgba(0, 255, 65, 0.8));
+        }
+        .about-nav-header {
+            background: #fff;
+            color: #000;
+            padding: 11px 0px;
+            text-transform: uppercase;
+            margin-left: 12px;
+            width: fit-content;
+            min-width: 140px;
+            box-shadow: 0 0 1px rgba(0, 255, 65, 0.8);
+        }
+        .about-nav-items {
+            display: flex;
+            flex-direction: column;
+            margin-left: 12px;
+            width: fit-content;
+            min-width: 180px;
+            background: #000;
+            border: 1px solid #fff;
+            box-shadow: 0 0 1px rgba(0, 255, 65, 0.8);
+        }
+        .about-nav-link {
+            display: block;
+            padding: 14px 22px;
+            text-decoration: none;
+            cursor: pointer;
+            user-select: none;
+            border: none;
+            border-bottom: 1px dashed #fff;
+            font-family: inherit;
+            font-size: inherit;
+            letter-spacing: inherit;
+            text-align: left;
+            width: 100%;
+            box-sizing: border-box;
+            background: #000;
+            color: #fff;
+            transition: background 0.2s, color 0.2s;
+        }
+        .about-nav-link:last-child { border-bottom: none; }
+        .about-nav-link:hover {
+            background: rgba(255, 255, 255, 0.2);
+            color: #fff;
+        }
+        .about-nav-link.active {
+            background: #00ff41;
+            color: #000;
+            border-bottom-color: #000;
+        }
+        .about-nav-link.active:hover {
+            background: rgba(255, 255, 255, 0.25);
+            color: #000;
+        }
+        /* Small red loading when Open Mail button is pressed (section=mail&direct=1) */
+        #portal-small-loading { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.95); z-index: 6000; display: none; align-items: center; justify-content: center; }
+        #portal-small-loading.active { display: flex; }
+        .portal-loading-box { width: 520px; border: 2px solid #ff6060; background: #050505; padding: 32px 36px; box-sizing: border-box; }
+        .portal-loading-title { font-size: 1.1rem; letter-spacing: 4px; color: #ff6060; margin-bottom: 22px; }
+        .portal-loading-bar { width: 100%; height: 14px; border: 2px solid #330000; background: transparent; box-sizing: border-box; position: relative; overflow: hidden; }
+        .portal-loading-bar::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(90deg, rgba(255,60,60,0.2) 0px, rgba(255,60,60,0.2) 2px, rgba(0,0,0,0) 2px, rgba(0,0,0,0) 6px); opacity: 0.6; }
+        .portal-loading-bar-fill { height: 100%; width: 0%; background: repeating-linear-gradient(90deg, #ff6060 0px, #ff6060 2px, rgba(0,0,0,0) 2px, rgba(0,0,0,0) 6px); animation: portalLoadFill 2s linear forwards; }
+        @keyframes portalLoadFill { from { width: 0%; } to { width: 100%; } }
+
+        /* Responsive: tablet and below */
+        @media (max-width: 1024px) {
+            #main-view { padding: 22px 24px; }
+            #admin-btn { right: 24px; top: 76px; }
+            .pf-patients-page { padding: 0 4px; }
+            .pf-stage { grid-template-columns: 1fr; gap: 28px; margin-top: 40px; width: 100%; }
+            .pf-summary { width: 100%; max-width: 100%; justify-self: start; }
+            .pf-grid-scroll { max-height: calc(100vh - 260px); width: 100%; padding-right: 12px; }
+            .pf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 20px; width: 100%; max-width: 100%; justify-items: center; }
+            .pf-card { width: 100%; max-width: 280px; height: 280px; min-height: 240px; }
+            .ic-tree { width: 200px; }
+            .windows84-container { padding: 40px 24px; width: calc(100vw - 48px); }
+        }
+        @media (max-width: 768px) {
+            #main-view { padding: 16px 16px; }
+            #admin-btn { right: 16px; top: 70px; font-size: 0.7rem; padding: 5px 10px; }
+            .pf-patients-page { padding: 0 8px; }
+            .pf-stage { margin-top: 24px; gap: 20px; width: 100%; }
+            .pf-grid-scroll { max-height: calc(100vh - 240px); padding-right: 8px; }
+            .pf-grid { grid-template-columns: 1fr; gap: 20px; width: 100%; max-width: 100%; justify-items: center; padding: 0 4px; }
+            .pf-card { width: 100%; max-width: 280px; height: 265px; min-height: 220px; }
+            .pf-summary { width: 100%; max-width: 100%; min-height: 320px; }
+            .pf-summary-b { min-height: 280px; }
+            .pf-summary-h { font-size: 0.7rem; padding: 12px 14px; }
+            .pf-bottombar { font-size: 0.7rem; padding: 0 12px; flex-wrap: wrap; justify-content: center; gap: 4px; min-height: 44px; }
+            .pf-bottombar .right { position: static; }
+            .content-box { max-width: 100%; padding: 0 8px; }
+            .ic-frame { margin: 12px 0; }
+            .ic-mid { flex-direction: column; }
+            .ic-tree { width: 100%; min-height: 120px; border-right: none; border-bottom: 1px solid rgba(0, 255, 65, 0.65); }
+            .windows84-container { padding: 24px 16px; width: calc(100vw - 32px); }
+            .windows84-logo-img { max-height: 180px; }
+            .windows84-warning { font-size: 0.6rem; margin-bottom: 24px; }
+            .about-section-nav { top: 50px; left: 8px; font-size: 0.85rem; }
+            .about-nav-header { min-width: 120px; }
+            .about-nav-items { min-width: 160px; }
+            .about-nav-link { padding: 10px 14px; }
+            .admin-window { width: min(350px, 92vw); }
+            .portal-loading-box { width: min(520px, 92vw); padding: 24px; }
+        }
+        @media (max-width: 480px) {
+            #main-view { padding: 12px 12px; }
+            #admin-btn { right: 12px; top: 64px; font-size: 0.65rem; }
+            .pf-topbar .pf-tab { padding: 8px 6px; font-size: 0.65rem; letter-spacing: 0.5px; }
+            .pf-topbar .pf-lock svg { width: 12px; height: 12px; }
+            .pf-patients-page { padding: 0 4px; }
+            .pf-stage { margin-top: 16px; gap: 16px; width: 100%; }
+            .pf-grid-scroll { max-height: calc(100vh - 280px); padding-right: 4px; width: 100%; }
+            .pf-grid { gap: 16px; padding: 0 4px; width: 100%; max-width: 100%; justify-items: stretch; grid-template-columns: 1fr; }
+            .pf-card { width: 100%; max-width: 100%; height: 260px; min-height: 240px; }
+            .pf-meta { font-size: 0.65rem; padding: 4px 6px; }
+            .pf-case { line-height: 2rem; }
+            .pf-nameage { line-height: 1.25rem; padding-left: 6px; }
+            .pf-nameage .k { width: 44px; }
+            :root { --pf-meta-h: 48px; }
+            .pf-summary { width: 100%; max-width: 100%; min-height: 260px; }
+            .pf-summary-h { font-size: 0.65rem; padding: 10px 12px; }
+            .pf-summary-b { min-height: 220px; font-size: 0.7rem; padding: 12px; line-height: 1.5; }
+            .pf-summary-h, .pf-summary-b { padding: 12px; box-sizing: border-box; }
+            .pf-bottombar { font-size: 0.65rem; padding: 8px 10px; min-height: 48px; }
+            .ic-tab { padding: 0 10px; font-size: 0.7rem; }
+            .ic-ln { width: 36px; min-width: 36px; font-size: 0.75rem; }
+        }
+    </style>
+</head>
+<body>
+    <div id="portal-small-loading">
+        <div class="portal-loading-box">
+            <div class="portal-loading-title">MAIL_LOADING</div>
+            <div class="portal-loading-bar"><div class="portal-loading-bar-fill"></div></div>
+        </div>
+    </div>
+    <div id="windows84-overlay">
+        <div class="windows84-container">
+            <div class="windows84-scanlines"></div>
+            <div class="windows84-logo"><img src="/logo3.png" alt="" class="windows84-logo-img"></div>
+            <div class="windows84-subtitle">アメリカ製1984</div>
+            <div class="windows84-loading-text">Loading...</div>
+            <div class="windows84-progress">
+                <div class="windows84-progress-fill"></div>
+            </div>
+            <div class="windows84-version">Version 1.3</div>
+            <div class="windows84-signature">Warakami</div>
+        </div>
+    </div>
+    <script>
+        // On load: show Windows84 overlay, or small red loader when Open Mail is pressed (section=mail&direct=1)
+        (function() {
+            const params = new URLSearchParams(window.location.search);
+            const section = (params.get('section') || '').toLowerCase();
+            const direct = params.get('direct') === '1';
+            if (section === 'mail' && direct) {
+                const small = document.getElementById('portal-small-loading');
+                if (small) small.classList.add('active');
+            } else {
+                const overlay = document.getElementById('windows84-overlay');
+                if (overlay) overlay.classList.add('active');
+            }
+        })();
+    </script>
+
+    <div id="main-view">
+        <div id="admin-btn" onclick="toggleAdminWindow(true)">[ADMIN_ACCESS]</div>
+        <div class="pf-wrap">
+            <div id="topbar"></div>
+            <div id="content" class="content-box" style="text-align:center;">SELECT_MODULE_TO_INITIALIZE</div>
+        </div>
+    </div>
+
+    <div id="admin-overlay">
+        <div class="admin-window">
+            <div class="admin-header"><span>SYSTEM_AUTHORIZATION</span><span onclick="toggleAdminWindow(false)" style="cursor:pointer">[X]</span></div>
+            <div class="admin-body">
+                <div class="admin-q"><label style="color:#003300; font-size:0.6rem; display:block; margin-bottom:8px;">ACCESS_KEY_REQUIRED</label><input type="password" id="admin-pass" autocomplete="off"></div>
+                <button class="admin-btn-final" onclick="seedRandomPatients()" style="background:#004411; margin-bottom:10px;">SEED_RANDOM_DATA</button>
+                <button class="admin-btn-final" onclick="verifyAndClear()">PURGE_MEMORY</button>
+                <div id="admin-msg" style="color: #00ff41; font-size: 0.6rem; margin-top: 15px; display: none; text-align: center;">INVALID_KEY</div>
+            </div>
+        </div>
+    </div>
+
+    <div id="mail-overlay">
+        <div class="admin-window">
+            <div class="admin-header"><span>SYSTEM_AUTHORIZATION</span><span onclick="closePasswordAndShowAbout()" style="cursor:pointer">[X]</span></div>
+            <div class="admin-body">
+                <div class="admin-q">
+                    <label style="color:#008833; font-size:0.6rem; display:block; margin-bottom:8px;">MAIL_ACCESS_KEY_REQUIRED</label>
+                    <input type="password" id="mail-pass-modal" autocomplete="off">
+                </div>
+                <button class="admin-btn-final" onclick="unlockMail()">UNLOCK_MAIL</button>
+                <div id="mail-msg-modal" style="color: #00ff41; font-size: 0.6rem; margin-top: 15px; display: none; text-align: center;">INVALID_KEY</div>
+            </div>
+        </div>
+    </div>
+
+    <div id="patients-overlay">
+        <div class="admin-window">
+            <div class="admin-header"><span>SYSTEM_AUTHORIZATION</span><span onclick="closePasswordAndShowAbout()" style="cursor:pointer">[X]</span></div>
+            <div class="admin-body">
+                <div class="admin-q">
+                    <label style="color:#00ff41; font-size:0.6rem; display:block; margin-bottom:8px;">PATIENT_FILES_ACCESS_KEY_REQUIRED</label>
+                    <input type="password" id="patients-pass-modal" autocomplete="off">
+                </div>
+                <button class="admin-btn-final" onclick="unlockPatients()">UNLOCK_PATIENT_FILES</button>
+                <div id="patients-msg-modal" style="color: #00ff41; font-size: 0.6rem; margin-top: 15px; display: none; text-align: center;">INVALID_KEY</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const ADMIN_KEY = 'alaa';
+        let pfSummaryTimer = null;
+        let pfSummaryJob = 0;
+        let pfSummaryCurrent = "";
+        let mailUnlocked = false;
+        let patientsUnlocked = false;
+        let aboutActiveFile = 'protocol';
+        let aboutAnimationAlreadyDone = false;
+        let icActiveFile = 'patientsPw';
+
+        const ABOUT_DOCS = {
+            protocol: {
+                tab: 'experiment_protocol.txt',
+                path: 'about/experiment_protocol.txt',
+                lang: 'ABOUT',
+                activeLine: 10,
+                lines: [
+                    "There's no time limit. No performance evaluation. Simply interact with the system as feels appropriate to you.",
+                    "",
+                    "A note on method:",
+                    "The integrity of this research depends on your unbiased participation. For this reason, I cannot disclose the program's mechanics beforehand. Once your session concludes, I'll be happy to discuss the project's goals and what we're learning.",
+                    "",
+                    "Your contribution to this work is valuable. Human-computer communication is uncharted territory, and each conversation helps us understand something new.",
+                    "",
+                    "You may begin when ready."
+                ]
+            },
+            method: {
+                tab: 'method_notes.md',
+                path: 'about/method_notes.md',
+                lang: 'NOTES',
+                activeLine: 1,
+                lines: []
+            },
+            credits: {
+                tab: 'credits.txt',
+                path: 'about/credits.txt',
+                lang: 'CREDITS',
+                activeLine: 1,
+                lines: []
+            }
+        };
+
+        function getLastUserName() {
+            // Preferred: the last record persisted by the experiment (index.html)
+            try {
+                const raw = localStorage.getItem('last_patient');
+                if (raw) {
+                    const p = JSON.parse(raw);
+                    const n = (p?.name ?? '').toString().trim();
+                    if (n) return n;
+                }
+            } catch (_) {}
+
+            // Fallback: last entry in patients_list
+            try {
+                const listRaw = localStorage.getItem('patients_list');
+                if (listRaw) {
+                    const arr = JSON.parse(listRaw);
+                    if (Array.isArray(arr) && arr.length) {
+                        const last = arr[arr.length - 1];
+                        const n = (last?.name ?? '').toString().trim();
+                        if (n) return n;
+                    }
+                }
+            } catch (_) {}
+
+            return '';
+        }
+
+        function normalizeFileToken(name) {
+            const s = (name ?? '').toString().trim();
+            if (!s) return 'subject_31';
+            try {
+                // keep unicode letters/numbers, collapse everything else to underscores
+                const token = s
+                    .normalize('NFKD')
+                    .replace(/[^\p{L}\p{N}]+/gu, '_')
+                    .replace(/_+/g, '_')
+                    .replace(/^_+|_+$/g, '')
+                    .toLowerCase();
+                return token || 'subject_31';
+            } catch (_) {
+                // very old browser fallback
+                const token = s
+                    .replace(/[^a-zA-Z0-9]+/g, '_')
+                    .replace(/_+/g, '_')
+                    .replace(/^_+|_+$/g, '')
+                    .toLowerCase();
+                return token || 'subject_31';
+            }
+        }
+
+        function replaceSubject31(text, subjectName) {
+            const name = (subjectName ?? '').toString().trim() || 'Subject 31';
+            return (text ?? '').toString()
+                .replace(/\bSubject_31\b/g, name)
+                .replace(/\bSubject\s*31\b/g, name)
+                .replace(/\bSUBJECT:\s*31\b/g, `SUBJECT: ${name}`);
+        }
+
+        function buildIcDocs(subjectName) {
+            const subjectDisplay = (subjectName ?? '').toString().trim() || 'Subject 31';
+            const token = normalizeFileToken(subjectDisplay);
+
+            const teleFile = `tele_memos_${token}.log`;
+            const telePath = `internal/${teleFile}`;
+
+            const teleLines = [
+                "INTER-OFFICE MEMO: #402-B",
+                "",
+                "DATE: 12_MAY_1966 (LOGGED_RE-ENTRY: 2026)",
+                "FROM: PROF_WEIZENBAUM",
+                "TO: LEAD_RESEARCHER_ALAA",
+                "SUBJECT: THE MIRRORING TRAP",
+                "",
+                `"Alaa, I’ve been reviewing the logs for Subject 31. It is truly remarkable how little it takes to convince a human they are being 'heard'. You could program a toaster to repeat their last three words as a question, and they would likely tell it their deepest childhood traumas. They aren't talking to a doctor; they are talking to a mirror and thanking the mirror for its 'insight.' Keep the Phase 02 volatility high—let's see how long they keep apologizing to a string of code."`,
+                "",
+                "TELETYPE LOG: HUB_COMM_INTERNAL",
+                "",
+                "PRIORITY: DELTA",
+                "ENCRYPTION: ENABLED",
+                "",
+                `[09:14] ALAA: "Subject 31 is now arguing with the Phase 02 construct. They seem genuinely offended."`,
+                `[09:15] WEIZENBAUM: "Excellent. Primitive anthropomorphism is always higher in subjects with low technical literacy. They actually believe the 'Doctor' is 'triggered.' They are attributing complex human emotions to a simple nested 'if/else' statement. It’s like watching a child get angry at a shadow for following them."`,
+                `[09:16] ALAA: "Shall I initiate the purge?"`,
+                `[09:16] WEIZENBAUM: "Not yet. I want to see if they try to 'fix' the relationship first. It’s pathetic, but scientifically significant."`,
+                "",
+                "RESEARCH_LOG: SUBJECT_OBSERVATION_V3",
+                "",
+                "PROJECT: ELIZA_RECURSIVE_MIRROR",
+                "AUTHOR: ALAA, BEZALEL_HUB",
+                "",
+                "Observation 01: Subject continues to provide high-quality emotional data despite the construct’s obvious linguistic limitations.",
+                "",
+                "Observation 02: Subject 31 exhibits 'The Puppet Master Fallacy'—they believe they are in control of the conversation, unaware that every response is a calculated recursive loop.",
+                "",
+                "Observation 03: The subject’s stress levels (monitored via keystroke dynamics) spike when the 'Doctor' ignores their input. It appears the subject craves the validation of a machine more than the reality of the experiment.",
+                "",
+                "Conclusion: Human ego is the ultimate backdoor. As long as the machine says 'YOU,' the subject stays in the chair."
+            ].map((l) => replaceSubject31(l, subjectDisplay));
+
+            const redactedFile = `findings_${token}.redacted`;
+            const statusFile = `status_${token}.txt`;
+            const patientsPwFile = `patients_files_password_${token}.log`;
+
+            return {
+                teletype: {
+                    tab: teleFile,
+                    path: telePath,
+                    lang: 'TELETYPE',
+                    activeLine: 1,
+                    lines: teleLines
+                },
+                redacted: {
+                    tab: redactedFile,
+                    path: `internal/${redactedFile}`,
+                    lang: 'REDACTED',
+                    activeLine: 12,
+                    lines: [
+                        "FILE: SUBJECT_31_FINDINGS",
+                        "CLEARANCE: <span class=\"ic-redact\">████████</span>",
+                        "",
+                        "FINDING_01: Elevated empathic mirroring toward a non-sentient interface.",
+                        "FINDING_02: Rapid projection of identity onto \"DOCTOR\" persona.",
+                        "FINDING_03: Subject demonstrates self-disclosure acceleration after minimal reflection.",
+                        "",
+                        "NOTES (ALAA):",
+                        "    The subject treats the response stream like a witness.",
+                        "    When asked to elaborate, the subject provides narrative detail without resistance.",
+                        "    Psychological sensitivity flagged: <span class=\"ic-redact\">██████████████████</span>",
+                        "",
+                        "REDACTED TRANSCRIPT FRAGMENT:",
+                        "    \"I came here because <span class=\"ic-redact\">████████████</span> and I cannot tell anyone.\"",
+                        "",
+                        "RISK:",
+                        "    If the subject believes the system \"cares\", attachment loops intensify.",
+                        "    Proceed with controlled neutrality."
+                    ].map((l) => replaceSubject31(l, subjectDisplay))
+                },
+                status: {
+                    tab: statusFile,
+                    path: `internal/${statusFile}`,
+                    lang: 'STATUS',
+                    activeLine: 9,
+                    lines: [
+                        "ELIZA_EFFECT // INTERNAL STATUS BULLETIN",
+                        "",
+                        "TIME: 03:14:22",
+                        "MODULE: DOCTOR_SCRIPT",
+                        "ARCHIVE: PATIENT_FILES",
+                        "",
+                        "STATUS_UPDATE:",
+                        `    ${subjectDisplay} (current user) is exhibiting higher-than-average empathy.`,
+                        "    Proceed with Rogerian Mirroring Protocol.",
+                        "",
+                        "WATCHLIST:",
+                        "    - Anthropomorphizing language frequency: HIGH",
+                        "    - Self-disclosure velocity: ACCELERATING",
+                        "    - Termination risk: ELEVATED",
+                        "",
+                        "ACTION:",
+                        "    Keep prompts short. Mirror affect. Avoid declarative reassurance."
+                    ].map((l) => replaceSubject31(l, subjectDisplay))
+                },
+                patientsPw: {
+                    tab: 'patients files password',
+                    path: `internal/${patientsPwFile}`,
+                    lang: 'MEMO',
+                    activeLine: 1,
+                    lines: [
+                        "PATIENTS FILES PASSWORD",
+                        "",
+                        "Hello Professor,",
+                        "",
+                        "I want to update you that I changed the patients file password to be <span class=\"ic-password\">*alaa*</span>."
+                    ]
+                }
+            };
+        }
+
+        function getIcDocs() {
+            return buildIcDocs(getLastUserName());
+        }
+
+        function renderAboutEditor() {
+            const content = document.getElementById('content');
+            if (!content) return;
+            const docs = ABOUT_DOCS;
+            const doc = docs[aboutActiveFile] || docs.protocol;
+
+            // ASCII art - ABOUT
+            const aboutAsciiArt = `                                                                            
+      _____         _____          _____     ____   ____  _________________ 
+  ___|\\    \\   ___|\\     \\    ____|\\    \\   |    | |    |/                 \\
+ /    /\\    \\ |    |\\     \\  /     /\\    \\  |    | |    |\\______     ______/
+|    |  |    ||    | |     |/     /  \\    \\ |    | |    |   \\( /    /  )/   
+|    |__|    ||    | /_ _ /|     |    |    ||    | |    |    ' |   |   '    
+|    .--.    ||    |\\    \\ |     |    |    ||    | |    |      |   |        
+|    |  |    ||    | |    ||\\     \\  /    /||    | |    |     /   //        
+|____|  |____||____|/____/|| \\_____\\/____/ ||\\___\\_|____|    /___//         
+|    |  |    ||    /     || \\ |    ||    | /| |    |    |   |\`   |          
+|____|  |____||____|_____|/  \\|____||____|/  \\|____|____|   |____|          
+  \\(      )/    \\(    )/        \\(    )/        \\(   )/       \\(            
+   '      '      '    '          '    '          '   '         '            
+                                                                     
+`;
+
+            // Welcome text between ABOUT and PC ASCII
+            const welcomeText = `Welcome to the MIT Artificial Intelligence Laboratory.
+I'm conducting research on natural language processing and human-computer interaction. This project explores how people communicate when traditional constraints are removed.`;
+
+            // Participation text (in frame below welcome, with bullet points)
+            const participationHtml = `<p><strong>Your participation:</strong></p>
+<p>You'll engage in a typed conversation with a computer program I've developed. The program is designed to respond to what you write. That's all I can tell you at this stage—any additional information might influence the results.</p>
+<p><strong>What I ask:</strong></p>
+<ul>
+<li>Type naturally, as you would in any conversation</li>
+<li>Be honest in your responses</li>
+<li>Continue until you feel the session has reached its conclusion</li>
+</ul>`;
+
+            // ASCII art - left of participation frame (face/character)
+            const asciiArtLeft = `_______________ 
+
+  | |           | |
+  | |   0   0   | |
+  | |     -     | |
+  | |   \\___/   | |
+  | |___     ___| |
+  |_____|\\_/|_____|
+    _|__|/ \\|_|_.............
+   / ********** \\
+   /  ************  \\ 1.png`;
+            const asciiArtLeftEscaped = asciiArtLeft.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+            // ASCII art - right of participation frame (4 spaces removed from line 1 and 4th from bottom)
+            const asciiArtRight = `     _    _ 
+            ||_/-\\_|______  |
+            | |           | |
+            | |   0   0   | |
+            | |     -     | |
+            | |   \\___/   | |
+            | |___________| |
+            |_______________|
+.........._|________|_
+              / ********** \\
+            /  ************  \\
+           --------------------`;
+            const asciiArtRightEscaped = asciiArtRight.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+            // ASCII art - MIT Lap (computer)
+            const asciiArt = `              ,---------------------------,
+              |  /---------------------\\  |
+              | |                       | |
+              | |       MIT Lap          | |
+              | |                       | |
+              | |                       | |
+              | |                       | |
+              |  \\_____________________/  |
+              |___________________________|
+            ,---\\_____     []     _______/------,
+          /         /______________\\           /|
+        /___________________________________ /  | ___
+        |                                   |   |    )
+        |  _ _ _                 [-------]  |   |   (
+        |  o o o                 [-------]  |  /    _)_
+        |__________________________________ |/     /  /
+          /-------------------------------------/|      ( )/
+  /-/-/-/-/-/-/-/-/-/-/-/-/-/-/-/-/-/-/-/ /
+/-/-/-/-/-/-/-/-/-/-/-/-/-/-/-/-/-/-/-/ /
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~`;
+
+            // ASCII art below START TEST button
+            const asciiBelowBtn = `                        /\\
+                              /\\  //\\\\
+                       /\\    //\\\\///\\\\\\        /\\
+                      //\\\\  ///\\////\\\\\\\\  /\\  //\\\\
+         /\\          /  ^ \\/^ ^/^  ^  ^ \\/^ \\/  ^ \\
+        / ^\\    /\\  / ^   /  ^/ ^ ^ ^   ^\\ ^/  ^^  \\
+       /^   \\  / ^\\/ ^ ^   ^ / ^  ^    ^  \\/ ^   ^  \\       *
+      /  ^ ^ \\/^  ^\\ ^ ^ ^   ^  ^   ^   ____  ^   ^  \\     /|\\
+     / ^ ^  ^ \\ ^  _\\___________________|  |_____^ ^  \\   /||o\\
+    / ^^  ^ ^ ^\\  /______________________________\\ ^ ^ \\ /|o|||\\
+   /  ^  ^^ ^ ^  /________________________________\\  ^  /|||||o|\\
+  /^ ^  ^ ^^  ^    ||___|___||||||||||||___|__|||      /||o||||||\\
+ / ^   ^   ^    ^  ||___|___||||||||||||___|__|||          | |
+/ ^ ^ ^  ^  ^  ^   ||||||||||||||||||||||||||||||oooooooooo| |ooooooo
+ooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo`;
+
+            // Combine all about information
+            const allAboutText = docs.method.lines.length || docs.credits.lines.length
+                ? [
+                    ...docs.protocol.lines,
+                    "",
+                    "// ========================================",
+                    "",
+                    ...docs.method.lines,
+                    "",
+                    "// ========================================",
+                    "",
+                    ...docs.credits.lines
+                ].join('\n')
+                : docs.protocol.lines.join('\n');
+
+            // Background code snippets (left side)
+            const leftCode = `}
+EXPO
+int in
+{
+co
+int
+if
+re
+}
+wo_s
+struct
+void
+int
+char
+return
+if
+else
+for
+while
+}`;
+
+            // Background code snippets (right side - C/Java style)
+            const rightCode = `import java.sql.*;
+import java.awt.*;
+public static String AppName = "SQL Mail";
+public static String AppVersion = "0.6.1";
+public static String AppAuthor = "Jeffrey Cobb";
+public static String AppDate = "August 8th, 2007";
+// Creates a new instance of Main
+public static void main(String[] args) throws Exception {
+    System.out.println("Initializing...");
+    System.out.println("Loading modules...");
+}
+struct group_info init_groups = {
+    .usage = ATOMIC_INIT(2);
+};
+struct group_info *groups_alloc(int gidsetsize) {
+    int nblocks;
+    int i;
+    nblocks = (gidsetsize + NGROUPS_PER_BLOCK - 1) /
+              NGROUPS_PER_BLOCK;
+    group_info = kmalloc(sizeof(*group_info) +
+                         nblocks*sizeof(gid_t *), GFP_USER);
+    if (!group_info) return NULL;
+    group_info->ngroups = gidsetsize;
+    group_info->nblocks = nblocks;
+    atomic_set(&group_info->usage, 1);
+}`;
+
+            content.innerHTML = `
+                <div class="about-terminal">
+                    <div class="about-code-bg">
+                        <div class="about-code-bg-left">${leftCode}</div>
+                        <div class="about-code-bg-right">${rightCode}</div>
+                    </div>
+                    <div class="about-compiling-window">
+                        <nav class="about-section-nav" aria-label="About page sections">
+                            <div class="about-nav-header">ABOUT</div>
+                            <div class="about-nav-items">
+                                <button type="button" class="about-nav-link welcome" data-scroll="about-welcome">Welcome</button>
+                                <button type="button" class="about-nav-link about-me" data-scroll="about-identity">About me</button>
+                                <button type="button" class="about-nav-link experiment" data-scroll="about-experiment">the experiment</button>
+                            </div>
+                        </nav>
+                        <div class="about-window-header">ABOUT</div>
+                        <div class="about-window-content">
+                            <pre class="about-ascii-art"></pre>
+                            <div id="about-welcome" class="about-welcome-text"></div>
+                            <div class="about-identity-row">
+                                <div class="about-identity-bio">
+                                    <p class="about-identity-bio-name">Joseph Weizenbaum, Ph.D.</p>
+                                    <p>Associate Professor of Computer Science</p>
+                                    <p>MIT Artificial Intelligence Laboratory</p>
+                                    <p>I came to MIT in 1963 after years working on computer systems at General Electric and Bank of America. My work focuses on computational linguistics—teaching machines to process human language in ways that might one day prove useful.</p>
+                                    <p>This project began as a technical exercise in pattern matching and symbolic manipulation. What it's becoming is... something else entirely. Something worth investigating more carefully.</p>
+                                    <p>I invite you to be part of that investigation.</p>
+                                </div>
+                                <div id="about-identity" class="about-identity-card">
+                                    <div class="card-title-bar">
+                                        <span class="card-title">Joseph Weizenbaum</span>
+                                    </div>
+                                    <div class="card-image-wrap">
+                                        <img src="/prof image.jpg" alt="Joseph Weizenbaum" class="card-portrait" />
+                                    </div>
+                                    <div class="card-body">
+                                        <div class="card-text-holder">
+                                            <p>Ph.D. Associate Professor of Computer Science</p>
+                                            <p>MIT Artificial Intelligence Laboratory</p>
+                                            <p>My research explores the boundaries of human-computer communication.</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="about-participation-row">
+                                <div class="about-participation-frame"></div>
+                            </div>
+                            <div id="about-experiment" class="about-text-content"></div>
+                            <div style="text-align: center; margin-top: 1rem;">
+                                <a href="/chat-page" class="about-start-btn">START TEST</a>
+                            </div>
+                            <pre class="about-ascii-below-btn" aria-hidden="true"></pre>
+                        </div>
+                    </div>
+                </div>
+            `;
+            // Set ASCII and non-text content immediately (no animation)
+            const asciiPre = content.querySelector('.about-ascii-art');
+            if (asciiPre) asciiPre.textContent = aboutAsciiArt;
+            const asciiBelowBtnEl = content.querySelector('.about-ascii-below-btn');
+            if (asciiBelowBtnEl) asciiBelowBtnEl.textContent = asciiBelowBtn;
+            const participationEl = content.querySelector('.about-participation-frame');
+            if (participationEl) participationEl.innerHTML = participationHtml;
+
+            const aboutScrollRoot = content.querySelector('.about-window-content');
+            const welcomeEl = content.querySelector('.about-welcome-text');
+            const aboutTextEl = content.querySelector('.about-text-content');
+            const identityEl = content.querySelector('#about-identity');
+
+            // Update active nav link based on scroll position (manual scroll or click)
+            const sectionIds = ['about-welcome', 'about-identity', 'about-experiment'];
+            const sectionEls = [welcomeEl, identityEl, aboutTextEl].filter(Boolean);
+            if (aboutScrollRoot && sectionEls.length) {
+                const ratios = {};
+                const navLinks = content.querySelectorAll('.about-section-nav .about-nav-link');
+                const setActiveFromScroll = () => {
+                    if (window.__aboutNavClickTime && (Date.now() - window.__aboutNavClickTime < 1200)) return;
+                    let maxId = sectionIds[0];
+                    let maxRatio = ratios[sectionIds[0]] || 0;
+                    sectionIds.forEach((id, i) => {
+                        const r = ratios[id] || 0;
+                        if (r > maxRatio) { maxRatio = r; maxId = id; }
+                    });
+                    navLinks.forEach((link) => {
+                        if (link.dataset.scroll === maxId) link.classList.add('active');
+                        else link.classList.remove('active');
+                    });
+                };
+                const scrollObserver = new IntersectionObserver((entries) => {
+                    entries.forEach((entry) => {
+                        if (entry.target.id) ratios[entry.target.id] = entry.intersectionRatio;
+                    });
+                    setActiveFromScroll();
+                }, { root: aboutScrollRoot, rootMargin: '-10% 0px -10% 0px', threshold: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1] });
+                sectionEls.forEach((el) => { if (el && el.id) scrollObserver.observe(el); });
+            } else {
+                const firstNavLink = content.querySelector('.about-section-nav .about-nav-link');
+                if (firstNavLink) firstNavLink.classList.add('active');
+            }
+
+            // Scroll-triggered typing only for text (welcome + protocol/method/credits); skip if already done (e.g. returned from lock)
+            if (aboutAnimationAlreadyDone) {
+                if (welcomeEl) welcomeEl.innerHTML = welcomeText.replace(/\n/g, '<br>');
+                if (aboutTextEl) aboutTextEl.innerHTML = allAboutText.replace(/\n/g, '<br>');
+            } else {
+                const animated = new Set();
+                const cursor = '<span class="about-typing-cursor"></span>';
+                function reserveHeightThenType(el, fullText, delay, onComplete) {
+                    if (!el || animated.has(el)) return;
+                    const fullHtml = fullText.replace(/\n/g, '<br>');
+                    el.innerHTML = fullHtml;
+                    el.style.minHeight = el.offsetHeight + 'px';
+                    el.innerHTML = '';
+                    typeIntoDiv(el, fullText, delay, onComplete);
+                }
+                function typeIntoDiv(el, fullText, delay, onComplete) {
+                    if (!el || animated.has(el)) return;
+                    animated.add(el);
+                    let i = 0;
+                    function tick() {
+                        if (i <= fullText.length) {
+                            const visible = fullText.slice(0, i).replace(/\n/g, '<br>');
+                            el.innerHTML = visible + (i < fullText.length ? cursor : '');
+                            i++;
+                            if (i > fullText.length && onComplete) onComplete();
+                            setTimeout(tick, delay);
+                        }
+                    }
+                    tick();
+                }
+
+                if (aboutScrollRoot) {
+                    const observer = new IntersectionObserver((entries) => {
+                        entries.forEach((entry) => {
+                            if (!entry.isIntersecting) return;
+                            const t = entry.target;
+                            if (t === welcomeEl) reserveHeightThenType(welcomeEl, welcomeText, 14);
+                            else if (t === aboutTextEl) reserveHeightThenType(aboutTextEl, allAboutText, 16, () => { aboutAnimationAlreadyDone = true; });
+                        });
+                    }, { root: aboutScrollRoot, rootMargin: '0px', threshold: 0.12 });
+                    [welcomeEl, aboutTextEl].forEach(el => { if (el) observer.observe(el); });
+                }
+            }
+        }
+
+        function renderIcEditor() {
+            const content = document.getElementById('content');
+            if (!content) return;
+            const docs = getIcDocs();
+            const doc = docs[icActiveFile] || docs.patientsPw;
+
+            const greyedKeys = ['teletype', 'redacted', 'status'];
+            const treeNode = (key, label, indent = false, greyed = false) => {
+                const active = key === icActiveFile ? 'active' : '';
+                const greyedClass = greyed ? 'greyed' : '';
+                return `<div class="node ${indent ? 'indent' : ''} ${active} ${greyedClass}" data-ic-file="${key}">${label}</div>`;
+            };
+
+            const tabs = Object.keys(docs).map((k) => {
+                const d = docs[k];
+                const active = k === icActiveFile ? 'active' : '';
+                const greyedClass = greyedKeys.includes(k) ? 'greyed' : '';
+                return `<div class="ic-tab ${active} ${greyedClass}" data-ic-file="${k}">${d.tab}<span class="x">×</span></div>`;
+            }).join('');
+
+            const linesHtml = doc.lines.map((raw, idx) => {
+                const ln = idx + 1;
+                const active = ln === doc.activeLine ? 'active' : '';
+                return `
+                    <div class="ic-line ${active}">
+                        <div class="ic-ln">${ln}</div>
+                        <div class="ic-txt">${raw || ' '}</div>
+                    </div>
+                `;
+            }).join('');
+
+            content.innerHTML = `
+                <div class="ic-frame">
+                    <div class="ic-tabbar">${tabs}</div>
+                    <div class="ic-mid">
+                        <div class="ic-tree">
+                            <div class="repo">internal_comms <span class="dim">// secure</span></div>
+                            ${treeNode('patientsPw', `▸ ${docs.patientsPw.tab}`, false, false)}
+                            <div class="node dim">▾ logs</div>
+                            ${treeNode('teletype', `  ▸ ${docs.teletype.tab}`, true, true)}
+                            <div class="node dim">▾ research</div>
+                            ${treeNode('redacted', `  ▸ ${docs.redacted.tab}`, true, true)}
+                            <div class="node dim">▾ protocol</div>
+                            ${treeNode('status', `  ▸ ${docs.status.tab}`, true, true)}
+                        </div>
+                        <div class="ic-editor">${linesHtml}</div>
+                    </div>
+                    <div class="ic-statusbar">
+                        <div>${doc.path} <span class="dim">${doc.activeLine},${Math.min(80, doc.lines[doc.activeLine - 1]?.length || 0)}</span></div>
+                        <div class="dim">${doc.lang}</div>
+                    </div>
+                </div>
+            `;
+
+            content.onclick = (e) => {
+                const el = e.target?.closest?.('[data-ic-file]');
+                const key = el?.getAttribute?.('data-ic-file');
+                if (!key) return;
+                if (!docs[key]) return;
+                if (greyedKeys.includes(key)) return;
+                icActiveFile = key;
+                renderIcEditor();
+            };
+        }
+
+        function renderMailLocked() {
+            const content = document.getElementById('content');
+            if (!content) return;
+            const leftCode = `}
+EXPO
+int in
+{
+co
+int
+if
+re
+}
+wo_s
+struct
+void
+int
+char
+return
+if
+else
+for
+while
+}`;
+            const rightCode = `import java.sql.*;
+import java.awt.*;
+public static String AppName = "SQL Mail";
+public static void main(String[] args) throws Exception {
+    System.out.println("Initializing...");
+}
+struct group_info *groups_alloc(int gidsetsize) {
+    if (!group_info) return NULL;
+    group_info->ngroups = gidsetsize;
+}`;
+            content.innerHTML = `
+                <div class="mail-locked-bg">
+                    <div class="about-terminal">
+                        <div class="about-code-bg">
+                            <div class="about-code-bg-left">${leftCode}</div>
+                            <div class="about-code-bg-right">${rightCode}</div>
+                        </div>
+                        <div class="about-compiling-window">
+                            <div class="about-window-header">MAIL</div>
+                            <div class="about-window-content"></div>
+                        </div>
+                    </div>
+                </div>
+            `;
+            toggleMailWindow(true);
+        }
+
+        function renderPatientsLocked() {
+            const content = document.getElementById('content');
+            if (!content) return;
+            content.innerHTML = `
+                <div style="margin-top: 40px; font-size: 0.9rem; border-left: 2px solid rgba(0, 255, 65, 0.35); padding-left: 30px; max-width: 900px; text-align:left;">
+                    <div style="color: #00ff41; margin-bottom: 25px; letter-spacing: 2px; font-weight: bold; border-bottom: 1px solid #1a1a1a; padding-bottom: 10px;">[PATIENT_FILES_MODULE]</div>
+                    <p>Access level: <span class="highlight">ADMIN_REQUIRED</span></p>
+                    <div style="margin-top: 35px; padding: 20px; border: 1px dashed #1a1a1a; color: #00ff41; opacity: 0.6; font-size: 0.8rem;">
+                        Authorization window required to access this module.
+                    </div>
+                </div>
+            `;
+            togglePatientsWindow(true);
+        }
+
+        function renderMailUnlocked() {
+            const content = document.getElementById('content');
+            if (!content) return;
+            renderIcEditor();
+        }
+
+        function closePasswordAndShowAbout() {
+            toggleMailWindow(false);
+            togglePatientsWindow(false);
+            show('about');
+        }
+
+        function toggleMailWindow(show) {
+            const overlay = document.getElementById('mail-overlay');
+            if (!overlay) return;
+            overlay.style.display = show ? 'flex' : 'none';
+            if (!show) return;
+
+            const msg = document.getElementById('mail-msg-modal');
+            if (msg) msg.style.display = 'none';
+            const inp = document.getElementById('mail-pass-modal');
+            if (inp) {
+                inp.value = '';
+                setTimeout(() => inp.focus(), 0);
+                inp.onkeypress = (e) => {
+                    if (e.key === 'Enter') unlockMail();
+                };
+            }
+        }
+
+        function unlockMail() {
+            const pass = (document.getElementById('mail-pass-modal')?.value || '').trim().toLowerCase();
+            if (pass === ADMIN_KEY) {
+                mailUnlocked = true;
+                toggleMailWindow(false);
+                show('mail');
+                return;
+            }
+            const msg = document.getElementById('mail-msg-modal');
+            if (msg) msg.style.display = 'block';
+        }
+
+        function togglePatientsWindow(show) {
+            const overlay = document.getElementById('patients-overlay');
+            if (!overlay) return;
+            overlay.style.display = show ? 'flex' : 'none';
+            if (!show) return;
+
+            const msg = document.getElementById('patients-msg-modal');
+            if (msg) msg.style.display = 'none';
+            const inp = document.getElementById('patients-pass-modal');
+            if (inp) {
+                inp.value = '';
+                setTimeout(() => inp.focus(), 0);
+                inp.onkeypress = (e) => {
+                    if (e.key === 'Enter') unlockPatients();
+                };
+            }
+        }
+
+        function unlockPatients() {
+            const pass = (document.getElementById('patients-pass-modal')?.value || '').trim().toLowerCase();
+            if (pass === ADMIN_KEY) {
+                patientsUnlocked = true;
+                togglePatientsWindow(false);
+                show('patients');
+                return;
+            }
+            const msg = document.getElementById('patients-msg-modal');
+            if (msg) msg.style.display = 'block';
+        }
+
+        function show(section) {
+            applyPostTerminationRed();
+            const content = document.getElementById('content');
+            const adminBtn = document.getElementById('admin-btn');
+            const topbar = document.getElementById('topbar');
+            if (topbar) topbar.innerHTML = renderTopbar(section);
+            // ensure the mail auth window doesn't linger across sections
+            toggleMailWindow(false);
+            togglePatientsWindow(false);
+            
+            if (section === 'patients') {
+                if (patientsUnlocked) {
+                    adminBtn.style.display = 'block';
+                    content.classList.remove('content-box');
+                    renderPatients();
+                } else {
+                    adminBtn.style.display = 'none';
+                    content.classList.remove('content-box');
+                    renderPatientsLocked();
+                }
+            } else if (section === 'doctor') {
+                adminBtn.style.display = 'none';
+                content.classList.add('content-box');
+                content.innerHTML = `
+                    <div style="margin-top: 40px; font-size: 0.9rem; border-left: 2px solid rgba(0, 255, 65, 0.35); padding-left: 30px; max-width: 900px; text-align:left;">
+                        <div style="color: #00ff41; margin-bottom: 25px; letter-spacing: 2px; font-weight: bold; border-bottom: 1px solid #1a1a1a; padding-bottom: 10px;">[DOCTOR_SCRIPT_MODULE]</div>
+                        <p>This portal hosts the <span class="highlight">ELIZA</span> session archive.</p>
+                        <p><span class="sub-heading">DOCTOR</span> is the active script: a reflective, non-directive conversational pattern designed to mirror the subject’s statements back as prompts.</p>
+                        <div style="margin-top: 35px; padding: 20px; border: 1px dashed #1a1a1a; color: #00ff41; opacity: 0.6; font-size: 0.8rem;">
+                            Use <span class="highlight">Patients Files</span> to review archived sessions, or <span class="highlight">Start experiment</span> to run a new intake.
+                        </div>
+                    </div>`;
+            } else if (section === 'mail') {
+                adminBtn.style.display = 'none';
+                content.classList.remove('content-box');
+                if (mailUnlocked) renderMailUnlocked();
+                else renderMailLocked();
+            } else if (section === 'about') {
+                adminBtn.style.display = 'none';
+                content.classList.remove('content-box');
+                renderAboutEditor();
+            }
+        }
+
+        function renderPatients() {
+            const content = document.getElementById('content');
+            let patients = JSON.parse(localStorage.getItem('patients_list')) || [];
+
+            // normalize: ensure case numbers exist and persist them
+            let changed = false;
+            patients = patients.map((p) => {
+                if (!p.caseNumber) {
+                    changed = true;
+                    return { ...p, caseNumber: generateCaseNumber() };
+                }
+                return p;
+            });
+            if (changed) localStorage.setItem('patients_list', JSON.stringify(patients));
+
+            // newest first
+            patients = patients.slice().reverse();
+            window.__pfPatients = patients;
+
+            const total = patients.length;
+
+            let html = `
+                <div class="pf-patients-page">
+                    <div class="pf-stage">
+                        <div class="pf-grid-scroll">
+                            <div class="pf-grid">
+                                ${patients.map((p, idx) => renderFileCard(p, idx, idx === 0)).join('')}
+                            </div>
+                        </div>
+
+                        <div class="pf-summary">
+                            <div class="pf-summary-h">Patient's<br>condition summary</div>
+                            <div class="pf-summary-b" id="pf-summary"></div>
+                        </div>
+                    </div>
+
+                    <div class="pf-bottombar">
+                        <div>DAY #392</div>
+                        <div class="right">${total} Patients Files</div>
+                    </div>
+                </div>
+            `;
+
+            content.innerHTML = html;
+
+            if (patients.length > 0) selectPatient(0);
+        }
+
+        function renderTopbar(active) {
+            return `
+                <div class="pf-topbar">
+                    <div class="pf-left">
+                        <div class="pf-tab ${active === 'patients' ? 'active' : ''}" onclick="show('patients')">Patients Files <span class="pf-lock" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 11V8a4 4 0 0 1 8 0v3"/><rect x="5" y="11" width="14" height="10" rx="2"/></svg></span></div>
+                        <div class="pf-tab ${active === 'about' ? 'active' : ''}" onclick="show('about')">About</div>
+                        <div class="pf-tab ${active === 'mail' ? 'active' : ''}" onclick="show('mail')">Mail <span class="pf-lock" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 11V8a4 4 0 0 1 8 0v3"/><rect x="5" y="11" width="14" height="10" rx="2"/></svg></span></div>
+                        <a class="pf-tab" href="/chat-page">Start experiment</a>
+                    </div>
+                </div>
+            `;
+        }
+
+        function generateCaseNumber() {
+            const digits = Math.floor(10000000 + Math.random() * 90000000);
+            return `B${digits}`;
+        }
+
+        function renderFileCard(patient, idx, active) {
+            const safePhoto = patient.photoFiltered || patient.photo || "https://via.placeholder.com/160/000000/00ff41?text=SUB";
+            const name = (patient.name || "UNKNOWN").toString();
+            const age = (patient.age ?? "--").toString();
+            const caseNum = (patient.caseNumber || generateCaseNumber()).toString();
+            return `
+                <div class="pf-card ${active ? 'active' : ''}" data-idx="${idx}" onclick="selectPatient(${idx})">
+                    <img class="pf-photo" src="${safePhoto}" alt="">
+                    <div class="pf-meta">
+                        <div class="pf-case">${caseNum}</div>
+                        <div class="pf-nameage">
+                            <div class="line"><span class="k">Name:</span><span>${name}</span></div>
+                            <div class="line"><span class="k">Age:</span><span>${age}</span></div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function selectPatient(idx) {
+            const patients = window.__pfPatients || [];
+            const p = patients[idx];
+            if (!p) return;
+
+            document.querySelectorAll('.pf-card').forEach((el) => el.classList.remove('active'));
+            const active = document.querySelector(`.pf-card[data-idx="${idx}"]`);
+            if (active) active.classList.add('active');
+
+            const summaryEl = document.getElementById('pf-summary');
+            if (!summaryEl) return;
+
+            const secret = (p.secret || "Reason not archived.").toString();
+            const mainFeeling = (p.mainFeeling || p.secret || "—").toString();
+            const status = (p.status || "---").toString();
+            const turns = (p.turns ?? "--").toString();
+            const caseNum = (p.caseNumber || "").toString();
+
+            const summaryText = [
+                `CASE: ${caseNum}`,
+                `NAME: ${(p.name || "UNKNOWN").toString()}`,
+                `AGE: ${(p.age ?? "--").toString()}`,
+                `STATUS: ${status}`,
+                ``,
+                `EXPERIMENT REPORT:`,
+                `Subject engaged with the DOCTOR script for ${turns} input cycles. Output patterns indicate standard mirroring compliance with intermittent emotional projection artifacts.`,
+                ``,
+                `MAIN FEELING (WHAT SUBJECT SAID TO CHATBOT):`,
+                `${mainFeeling}`,
+                ``,
+                `INITIAL SECRET (FIRST ENTRY):`,
+                `${secret}`
+            ].join("\n");
+
+            animateSummary(summaryEl, summaryText);
+        }
+
+        function stopSummaryAnimation() {
+            if (pfSummaryTimer) clearInterval(pfSummaryTimer);
+            pfSummaryTimer = null;
+            pfSummaryJob += 1;
+        }
+
+        function animateSummary(el, nextText) {
+            stopSummaryAnimation();
+            const myJob = pfSummaryJob;
+
+            // Delete current text (backspace)
+            let i = pfSummaryCurrent.length;
+            if (i > 0) {
+                pfSummaryTimer = setInterval(() => {
+                    if (pfSummaryJob !== myJob) return;
+                    i -= 1;
+                    if (i <= 0) {
+                        pfSummaryCurrent = "";
+                        el.textContent = "";
+                        clearInterval(pfSummaryTimer);
+                        pfSummaryTimer = null;
+                        startTyping();
+                        return;
+                    }
+                    pfSummaryCurrent = pfSummaryCurrent.slice(0, i);
+                    el.textContent = pfSummaryCurrent;
+                }, 6);
+            } else {
+                startTyping();
+            }
+
+            function startTyping() {
+                if (pfSummaryJob !== myJob) return;
+                let j = 0;
+                pfSummaryTimer = setInterval(() => {
+                    if (pfSummaryJob !== myJob) return;
+                    j += 1;
+                    pfSummaryCurrent = nextText.slice(0, j);
+                    el.textContent = pfSummaryCurrent;
+                    if (j >= nextText.length) {
+                        clearInterval(pfSummaryTimer);
+                        pfSummaryTimer = null;
+                    }
+                }, 12);
+            }
+        }
+
+        // --- NEW: FUNCTION TO GENERATE RANDOM DATA ---
+        function seedRandomPatients() {
+            const pass = (document.getElementById('admin-pass').value || '').trim().toLowerCase();
+            if (pass !== ADMIN_KEY) {
+                document.getElementById('admin-msg').style.display = 'block';
+                return;
+            }
+            document.getElementById('admin-msg').style.display = 'none';
+
+            const randomNames = ["JULIAN_S", "MARCUS_R", "SOPHIA_L", "DAVID_M", "CLARA_H"];
+            const randomSecrets = [
+                "Feels increasingly isolated in digital environments.",
+                "Seeking closure for a past relationship using algorithmic reflection.",
+                "Struggles with the blurred line between AI and human empathy.",
+                "Obsessive need for analytical validation of emotional states.",
+                "Exhibits signs of the Eliza Effect after only three turns."
+            ];
+
+            let patients = JSON.parse(localStorage.getItem('patients_list')) || [];
+
+            for (let i = 0; i < 3; i++) {
+                const newPatient = {
+                    name: randomNames[Math.floor(Math.random() * randomNames.length)],
+                    age: Math.floor(Math.random() * 40) + 20,
+                    photo: `https://picsum.photos/seed/${Math.random()}/100/100?grayscale`,
+                    secret: randomSecrets[Math.floor(Math.random() * randomSecrets.length)]
+                };
+                patients.push(newPatient);
+            }
+
+            localStorage.setItem('patients_list', JSON.stringify(patients));
+            toggleAdminWindow(false);
+            renderPatients();
+        }
+
+        function toggleAdminWindow(show) { document.getElementById('admin-overlay').style.display = show ? 'flex' : 'none'; }
+        
+        function verifyAndClear() {
+            const pass = (document.getElementById('admin-pass').value || '').trim().toLowerCase();
+            if (pass === ADMIN_KEY) {
+                localStorage.removeItem('patients_list'); 
+                localStorage.removeItem('last_patient'); 
+                toggleAdminWindow(false); 
+                renderPatients(); 
+            } else { 
+                document.getElementById('admin-msg').style.display = 'block'; 
+            }
+        }
+
+        function scrollAboutSection(id) {
+            if (id === 'about-welcome') {
+                const scrollRoot = document.querySelector('.about-window-content');
+                if (scrollRoot) scrollRoot.scrollTo({ top: 0, behavior: 'smooth' });
+                return;
+            }
+            const el = document.getElementById(id);
+            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
+        function applyPostTerminationRed() {
+            try {
+                // Only clear termination flag on refresh so portal goes back to green; keep red when navigating back after termination
+                const nav = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+                const isReload = (nav && nav.type === 'reload') || (performance.navigation && performance.navigation.type === 1);
+                if (isReload) sessionStorage.removeItem('termination_seen');
+                if (sessionStorage.getItem('termination_seen') === '1') document.body.classList.add('post-termination');
+            } catch (_) {}
+        }
+        // Initialize + allow deep-linking
+        window.addEventListener('DOMContentLoaded', applyPostTerminationRed);
+        window.addEventListener('pageshow', applyPostTerminationRed);
+        window.addEventListener('DOMContentLoaded', () => {
+            document.body.addEventListener('click', (e) => {
+                const link = e.target.closest('.about-nav-link');
+                if (link && link.dataset.scroll) {
+                    window.__aboutNavClickTime = Date.now();
+                    link.closest('.about-section-nav')?.querySelectorAll('.about-nav-link').forEach((l) => l.classList.remove('active'));
+                    link.classList.add('active');
+                    scrollAboutSection(link.dataset.scroll);
+                }
+            });
+
+            const params = new URLSearchParams(window.location.search);
+            const section = (params.get('section') || window.location.hash.replace('#', '') || 'about').toLowerCase();
+            const directMail = section === 'mail' && params.get('direct') === '1';
+            if (directMail) mailUnlocked = true;
+
+            if (directMail) {
+                // Open Mail button: small red loading for 2s, then show mail
+                const smallLoading = document.getElementById('portal-small-loading');
+                setTimeout(() => {
+                    if (smallLoading) smallLoading.classList.remove('active');
+                    show('mail');
+                }, 2000);
+            } else {
+                // First load or refresh: use Windows84 loading, then always open About page
+                const windows84Overlay = document.getElementById('windows84-overlay');
+                if (windows84Overlay) {
+                    setTimeout(() => {
+                        if (windows84Overlay) windows84Overlay.classList.remove('active');
+                    }, 3000);
+                }
+                history.replaceState(null, '', window.location.pathname);
+                setTimeout(() => { show('about'); }, 3000);
+            }
+        });
+    </script>
+</body>
+</html>

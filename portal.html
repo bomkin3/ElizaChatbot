@@ -1,0 +1,1793 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ELIZA_EXP_01</title>
+    <style>
+        /* Cursor: mouse qu (fallback to default so cursor is always visible) */
+        html, body { cursor: url("/mouse-qu-cursor.png") 0 0, auto; }
+        body { background: #050505; color: #00ff41; font-family: 'Courier New', monospace; margin: 0; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+
+        /* TOP NAV (copied from portal.html) */
+        #topbar { position: sticky; top: 0; z-index: 6000; background: #050505; padding: 22px 60px 0; box-sizing: border-box; }
+        .pf-topbar { width: 100%; border: 1px solid rgba(0,255,65,0.55); display: flex; align-items: stretch; font-size: 0.75rem; letter-spacing: 1px; min-height: 30px; }
+        .pf-topbar .pf-left { display: flex; align-items: stretch; flex: 1; }
+        .pf-topbar .pf-tab { padding: 10px 16px; color: rgba(0,255,65,0.8); cursor: pointer; user-select: none; text-decoration: none; }
+        .pf-topbar .pf-tab:hover { color: rgba(0,255,65,0.8); }
+        /* spread tabs across the bar */
+        .pf-topbar .pf-left .pf-tab { flex: 1; text-align: center; display: flex; align-items: center; justify-content: center; }
+        /* active tab */
+        .pf-topbar .pf-tab.active{ background: rgba(0,255,65,0.9); color: rgba(0,0,0,0.9); }
+        /* dividers between topbar items */
+        .pf-topbar .pf-left .pf-tab + .pf-tab { border-left: 3px solid rgba(0,255,65,0.25); }
+        .pf-topbar .pf-lock{
+            margin-left: 8px;
+            opacity: 0.95;
+            color: #00ff41;               /* green icon */
+            display: inline-flex;
+            align-items: center;
+            transform: translateY(-0.5px);
+        }
+        .pf-topbar .pf-tab.active .pf-lock{ color: rgba(0,0,0,0.5); }
+        .pf-topbar .pf-tab.active .pf-lock svg{ filter: none; }
+        /* Nav bar red when termination phase is active */
+        body.termination-phase #topbar .pf-topbar { border-color: rgba(255, 60, 60, 0.55); }
+        body.termination-phase .pf-topbar .pf-tab { color: rgba(255, 80, 80, 0.9); }
+        body.termination-phase .pf-topbar .pf-tab:hover { color: rgba(255, 80, 80, 0.9); }
+        body.termination-phase .pf-topbar .pf-tab.active { background: rgba(255, 60, 60, 0.9); color: rgba(0, 0, 0, 0.9); }
+        body.termination-phase .pf-topbar .pf-left .pf-tab + .pf-tab { border-left-color: rgba(255, 60, 60, 0.25); }
+        body.termination-phase .pf-topbar .pf-lock { color: #ff6060; }
+        body.termination-phase .pf-topbar .pf-tab.active .pf-lock { color: rgba(0, 0, 0, 0.5); }
+        /* Deactivate navigation bar when termination page is showing (Open Mail etc.) */
+        body.termination-phase #topbar { pointer-events: none; opacity: 0.5; }
+        /* Dot grid red when termination phase is active */
+        body.termination-phase #dot-grid-canvas { filter: hue-rotate(-120deg); }
+        .pf-topbar .pf-lock svg{
+            width: 14px;
+            height: 14px;
+            stroke: currentColor;
+            fill: none;
+            stroke-width: 2;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+            filter:
+                drop-shadow(0 0 2px rgba(0,0,0,0.85))
+                drop-shadow(0 0 6px rgba(0,255,65,0.25));
+        }
+
+        /* MAIN VIEW */
+        #main-view { flex: 1; min-height: 0; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; text-align: left; background: #050505; }
+        /* DOT MATRIX SCREEN (ONLY IN CHAT DISPLAY AREA) — 8 more lines each side (16*18px=288) */
+        #display-container { width: min(90%); max-width: 90%; height: 88%; display: flex; align-items: flex-start; justify-content: flex-start; position: relative; padding-top: 70px; box-sizing: border-box; }
+        #display-container #dot-grid-canvas{
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 0;
+        }
+        #display-container > * { position: relative; z-index: 1; }
+
+        /* TERMINATION SEQUENCE OVERLAY */
+        #termination-overlay {
+            position: fixed;
+            inset: 0;
+            display: none;
+            z-index: 5000;
+            color: #00ff41;
+            background-color: #000;
+            background-image:
+                linear-gradient(rgba(255,255,255,0.04) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255,255,255,0.04) 1px, transparent 1px);
+            background-size: 24px 24px;
+            overflow: hidden;
+            /* keep termination content below the top nav (JS will set exact value) */
+            --term-safe-top: 44px;
+        }
+        #termination-overlay.active { display: block; color: rgba(255, 60, 60, 0.95); }
+        #termination-overlay.active .boot { color: inherit; }
+        #termination-overlay.active.crt-scanlines::after { background: rgba(255, 60, 60, 0.03); }
+        /* After termination: all green → red inside overlay */
+        #termination-overlay.active .dump { border-right-color: rgba(255, 60, 60, 0.15); }
+        #termination-overlay.active .redact { border-color: rgba(255, 60, 60, 0.15); }
+        #termination-overlay.active .redact::after { color: rgba(255, 60, 60, 0.9); }
+        #termination-overlay.active .phase-screen { color: rgba(255, 60, 60, 0.95) !important; }
+        #termination-overlay.active .term-user-window .term-user-img { box-shadow: 0 0 20px rgba(255, 60, 60, 0.6), 0 0 40px rgba(255, 60, 60, 0.3) !important; }
+        #termination-overlay.active .term-404-ascii-wrap { color: rgba(255, 60, 60, 0.95) !important; text-shadow: 0 0 8px rgba(255, 60, 60, 0.5) !important; }
+        #termination-overlay.active .term-404-msg { color: rgba(255, 60, 60, 0.95) !important; }
+        #termination-overlay.active .term-mail-window .term-mail-msg { color: rgba(255, 60, 60, 0.9) !important; }
+        #termination-overlay.active .term-clock-window .term-clock-time { color: rgba(255, 60, 60, 0.95) !important; text-shadow: 0 0 8px rgba(255, 60, 60, 0.5) !important; }
+        #termination-overlay.active .term-numbers-window .term-numbers-grid { color: rgba(255, 60, 60, 0.9) !important; text-shadow: 0 0 8px rgba(255, 60, 60, 0.5) !important; }
+        #termination-overlay.active .term-box-ascii-window .term-box-ascii-pre { color: rgba(255, 60, 60, 0.9) !important; text-shadow: 0 0 6px rgba(255, 60, 60, 0.4) !important; }
+        #termination-overlay.active { color: rgba(255, 60, 60, 0.95) !important; }
+        #termination-overlay.active .boot { color: rgba(255, 60, 60, 0.95) !important; }
+        #termination-overlay.active .prompt { color: rgba(255, 60, 60, 0.95) !important; }
+        /* When termination starts: flip any remaining green in overlay to red */
+        #termination-overlay.active .redact { border-color: rgba(255, 60, 60, 0.15) !important; }
+        #termination-overlay.active .redact::after { color: rgba(255, 60, 60, 0.9) !important; }
+        #termination-overlay.active .dump { border-right-color: rgba(255, 60, 60, 0.15) !important; }
+        #termination-overlay.active .corner-label { color: rgba(255, 60, 60, 0.95); }
+
+        .crt-scanlines::before{
+            content:"";
+            position:absolute;
+            inset:0;
+            pointer-events:none;
+            background:
+                repeating-linear-gradient(
+                    to bottom,
+                    rgba(0,0,0,0.18) 0px,
+                    rgba(0,0,0,0.18) 2px,
+                    rgba(0,0,0,0) 3px,
+                    rgba(0,0,0,0) 6px
+                );
+            mix-blend-mode: multiply;
+            opacity: 0.65;
+            animation: crtFlicker 90ms infinite;
+        }
+        .crt-scanlines::after{
+            content:"";
+            position:absolute;
+            inset:-10px;
+            pointer-events:none;
+            background: rgba(0,255,65,0.03);
+            animation: crtJitter 220ms infinite;
+        }
+        @keyframes crtFlicker {
+            0% { opacity: 0.55; }
+            50% { opacity: 0.75; }
+            100% { opacity: 0.6; }
+        }
+        @keyframes crtJitter {
+            0% { transform: translateY(0px); }
+            50% { transform: translateY(1px); }
+            100% { transform: translateY(0px); }
+        }
+
+        .phase-screen {
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            top: var(--term-safe-top, 0px);
+            padding: 22px 60px;
+            box-sizing: border-box;
+        }
+        .phase-screen.phase3 {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding-left: 60px;
+            position: relative;
+        }
+
+        /* Error 404 window shown first when termination starts (on chatbot screen) */
+        .term-error404-start {
+            position: absolute;
+            inset: 0;
+            top: var(--term-safe-top, 0px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 12px;
+            box-sizing: border-box;
+        }
+        .term-error404-window {
+            width: 320px;
+            max-width: 90%;
+            background: #000;
+            border: 3px solid #cc0000;
+            box-shadow: 0 0 0 1px #000, 0 4px 20px rgba(0,0,0,0.6);
+            font-family: 'Courier New', monospace;
+        }
+        .term-error404-window .term-404-title-bar {
+            background: #aa0000;
+            border-bottom: 2px solid #cc0000;
+        }
+        .term-error404-window .term-error404-body {
+            padding: 28px 24px;
+            text-align: center;
+            background: #000;
+        }
+        .term-error404-window .term-error404-text {
+            font-family: 'Courier New', monospace;
+            font-size: clamp(1.5rem, 5vw, 2.2rem);
+            font-weight: bold;
+            letter-spacing: 0.15em;
+            color: rgba(255, 60, 60, 0.95);
+            text-shadow: 0 0 12px rgba(255, 60, 60, 0.5);
+        }
+
+        /* ASCII splash in a window (after Error 404, before phase 1) */
+        .term-ascii-splash-start {
+            position: absolute;
+            inset: 0;
+            top: var(--term-safe-top, 0px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 12px;
+            box-sizing: border-box;
+        }
+        .term-ascii-splash-window {
+            width: min(90vw, 720px);
+            max-height: 85vh;
+            background: #000;
+            border: 3px solid #cc0000;
+            box-shadow: 0 0 0 1px #000, 0 4px 20px rgba(0,0,0,0.6);
+            font-family: 'Courier New', monospace;
+            display: flex;
+            flex-direction: column;
+        }
+        .term-ascii-splash-window .term-404-title-bar {
+            background: #aa0000;
+            border-bottom: 2px solid #cc0000;
+            flex-shrink: 0;
+        }
+        .term-ascii-splash-window .term-ascii-splash-body {
+            padding: 16px 20px;
+            background-color: #000;
+            background-image:
+                linear-gradient(rgba(255, 60, 60, 0.06) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255, 60, 60, 0.06) 1px, transparent 1px);
+            background-size: 24px 24px;
+            overflow: auto;
+            flex: 1;
+            min-height: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .term-ascii-splash-window .term-ascii-splash-body pre {
+            margin: 0;
+            white-space: pre;
+            font-family: 'Courier New', monospace;
+            color: rgba(255, 255, 255, 0.95);
+            text-shadow: 0 0 10px rgba(255, 255, 255, 0.5);
+            line-height: 1.1;
+            font-size: clamp(0.5rem, 1.8vmin, 0.75rem);
+        }
+
+        /* Phase 1: melt + dump */
+        .corner-label {
+            position: absolute;
+            font-size: 0.62rem;
+            letter-spacing: 2px;
+            opacity: 0.85;
+            text-shadow: 0 0 8px rgba(255,0,0,0.25);
+            animation: blinkWarn 400ms steps(1,end) infinite;
+        }
+        .corner-label.tl { top: 14px; left: 14px; }
+        .corner-label.tr { top: 14px; right: 14px; }
+        .corner-label.bl { bottom: 14px; left: 14px; }
+        @keyframes blinkWarn { 50% { opacity: 0.25; } }
+
+        .dump {
+            position: absolute;
+            left: 18px;
+            top: 44px;
+            bottom: 18px;
+            width: 46%;
+            border-right: 1px solid rgba(0,255,65,0.15);
+            padding-right: 16px;
+            box-sizing: border-box;
+            overflow: hidden;
+            opacity: 0.9;
+        }
+        .dump pre{
+            margin:0;
+            font-size: 0.62rem;
+            line-height: 1.1;
+            white-space: pre;
+            animation: dumpScroll 2.2s linear infinite;
+        }
+        @keyframes dumpScroll {
+            0% { transform: translateY(0%); }
+            100% { transform: translateY(-50%); }
+        }
+
+        .melt {
+            position: absolute;
+            right: 18px;
+            top: 44px;
+            bottom: 18px;
+            width: 48%;
+            overflow: hidden;
+            padding-left: 16px;
+            box-sizing: border-box;
+        }
+        .melt .title{
+            font-size: 0.7rem;
+            letter-spacing: 2px;
+            opacity: 0.85;
+            margin-bottom: 10px;
+        }
+        .melt pre{
+            margin:0;
+            font-size: 0.75rem;
+            line-height: 1.2;
+            white-space: pre-wrap;
+            filter: blur(0px);
+            transform-origin: top center;
+            animation: meltDown 3.2s ease-in forwards;
+        }
+        @keyframes meltDown {
+            0% { transform: translateY(0px) skewX(0deg); filter: blur(0px); opacity: 1; }
+            55% { transform: translateY(30px) skewX(-2deg); filter: blur(0.2px); opacity: 0.95; }
+            100% { transform: translateY(130px) skewX(-6deg); filter: blur(0.8px); opacity: 0.8; }
+        }
+
+        .redact {
+            margin-top: 14px;
+            width: 100%;
+            height: 42px;
+            background: #000;
+            border: 1px solid rgba(0,255,65,0.15);
+            position: relative;
+            overflow: hidden;
+        }
+        .redact::after{
+            content: "THEY ARE WATCHING";
+            position:absolute;
+            inset:0;
+            display:flex;
+            align-items:center;
+            justify-content:center;
+            font-size: 0.7rem;
+            letter-spacing: 3px;
+            color: rgba(0,255,65,0.9);
+            opacity: 0;
+            animation: reveal 220ms steps(1,end) infinite;
+        }
+        @keyframes reveal {
+            0% { opacity: 0; }
+            15% { opacity: 1; }
+            30% { opacity: 0; }
+            100% { opacity: 0; }
+        }
+
+        /* Phase 2: boot */
+        .boot {
+            font-size: 0.78rem;
+            line-height: 1.35;
+            letter-spacing: 1px;
+            white-space: pre-wrap;
+            margin:0;
+        }
+
+        /* Phase 3: prompt (red text) */
+        .phase3 .prompt {
+            color: rgba(255, 60, 60, 0.95);
+            text-shadow: 0 0 8px rgba(255, 60, 60, 0.4);
+            align-self: stretch;
+            text-align: left;
+        }
+        .prompt {
+            font-size: 0.9rem;
+            line-height: 1.5;
+            letter-spacing: 1px;
+            white-space: pre-wrap;
+            margin:0;
+        }
+        .phase3-ascii {
+            font-size: 0.7rem;
+            line-height: 1.1;
+            white-space: pre;
+            font-family: 'Courier New', monospace;
+            color: rgba(255, 60, 60, 0.9);
+            text-shadow: 0 0 6px rgba(255, 60, 60, 0.4);
+            margin: 1.5rem auto;
+            text-align: center;
+        }
+        .phase3-ascii pre { margin: 0; display: inline-block; text-align: left; }
+
+        /* Retro ERROR 404 dialog (red) */
+        .term-404-dialog {
+            width: 420px;
+            max-width: 92%;
+            background: #000;
+            border: 3px solid #cc0000;
+            box-shadow: 0 0 0 1px #000, 0 4px 12px rgba(0,0,0,0.6);
+            font-family: 'Courier New', 'MS Sans Serif', monospace;
+            margin: 6rem auto 0 auto;
+        }
+        .term-404-title-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: #aa0000;
+            border-bottom: 2px solid #cc0000;
+            padding: 6px 10px;
+            color: #fff;
+        }
+        .term-404-title-bar span { font-size: 0.75rem; font-weight: bold; letter-spacing: 2px; }
+        .term-404-close {
+            width: 20px;
+            height: 20px;
+            border: 1px solid #fff;
+            background: transparent;
+            color: #fff;
+            font-size: 14px;
+            line-height: 18px;
+            padding: 0;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .term-404-body {
+            padding: 16px 20px 20px;
+            text-align: center;
+            background: #000;
+        }
+        .term-404-ascii-wrap {
+            margin: 0 0 14px 0;
+            padding: 12px;
+            background: #000;
+            font-size: 0.55rem;
+            line-height: 1.05;
+            white-space: pre;
+            color: #fff;
+            text-shadow: 0 0 6px rgba(255, 255, 255, 0.4);
+        }
+        .term-404-ascii-wrap pre { margin: 0; }
+        .term-404-msg {
+            color: #fff;
+            font-size: 1.4rem;
+            letter-spacing: 1px;
+            margin-bottom: 0;
+            line-height: 1.4;
+        }
+
+        /* Closed term windows: hidden but keep layout (no position change) */
+        .term-404-dialog.term-window-closed,
+        .term-user-window.term-window-closed,
+        .term-clock-window.term-window-closed,
+        .term-numbers-window.term-window-closed,
+        .term-box-ascii-window.term-window-closed {
+            visibility: hidden;
+            pointer-events: none;
+        }
+
+        /* Pop-in: start hidden, then pop one after the other */
+        @keyframes termWindowPop {
+            0% { transform: scale(0.82); opacity: 0; }
+            70% { transform: scale(1.04); }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .term-404-dialog {
+            opacity: 0;
+            animation: termWindowPop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+            animation-delay: 0s;
+        }
+        .term-mail-window {
+            width: 280px;
+            max-width: 92%;
+            background: #000;
+            border: 3px solid #cc0000;
+            box-shadow: 0 0 0 1px #000, 0 4px 12px rgba(0,0,0,0.6);
+            font-family: 'Courier New', 'MS Sans Serif', monospace;
+            margin-top: -13rem;
+            margin-right: 50rem;
+            margin-bottom: 0;
+            margin-left: auto;
+            align-self: flex-end;
+            opacity: 0;
+            animation: termWindowPop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) forwards, termMailShake 2s ease-in-out 0.52s infinite;
+            animation-delay: 0.12s, 0.52s;
+        }
+        @keyframes termMailShake {
+            0%, 25%, 100% { transform: translateX(0); }
+            26% { transform: translateX(-6px); }
+            28% { transform: translateX(6px); }
+            30% { transform: translateX(-5px); }
+            32% { transform: translateX(5px); }
+            34% { transform: translateX(-3px); }
+            36% { transform: translateX(3px); }
+            38% { transform: translateX(-2px); }
+            40% { transform: translateX(2px); }
+            42% { transform: translateX(-1px); }
+            44%, 100% { transform: translateX(0); }
+        }
+        .term-mail-window .term-404-title-bar {
+            background: #aa0000;
+            border-bottom: 2px solid #cc0000;
+        }
+        .term-mail-window .term-404-close {
+            pointer-events: none;
+            cursor: default;
+            opacity: 0.6;
+        }
+        .term-mail-window .term-mail-body {
+            padding: 20px;
+            text-align: center;
+            background: #000;
+        }
+        .term-mail-window .term-mail-msg {
+            color: #fff;
+            font-size: 0.85rem;
+            margin-bottom: 14px;
+            line-height: 1.4;
+        }
+        .term-mail-window .term-mail-btn {
+            display: inline-block;
+            padding: 12px 28px;
+            background: transparent;
+            border: 2px solid #fff;
+            color: #fff;
+            font-size: 0.8rem;
+            letter-spacing: 2px;
+            font-family: inherit;
+            text-decoration: none;
+            cursor: pointer;
+        }
+        .term-mail-window .term-mail-btn:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        /* Termination clock window (starts 03:29:00) – below user UI */
+        .term-clock-window {
+            width: 280px;
+            max-width: 92%;
+            margin-left: 62rem;
+            margin-top: 0.75rem;
+            align-self: flex-start;
+            background: #000;
+            border: 3px solid #cc0000;
+            box-shadow: 0 0 0 1px #000, 0 4px 12px rgba(0,0,0,0.6);
+            font-family: 'Courier New', 'MS Sans Serif', monospace;
+        }
+        .term-clock-window .term-404-title-bar {
+            background: #aa0000;
+            border-bottom: 2px solid #cc0000;
+        }
+        .term-clock-window .term-clock-body {
+            padding: 22px 28px;
+            text-align: center;
+            background: #000;
+        }
+        .term-clock-window .term-clock-time {
+            font-size: 2.2rem;
+            letter-spacing: 6px;
+            color: #fff;
+            text-shadow: 0 0 8px rgba(255,255,255,0.5);
+        }
+
+        .term-clock-window {
+            opacity: 0;
+            animation: termWindowPop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+            animation-delay: 0.36s;
+        }
+        /* Termination user image window */
+        .term-user-window {
+            position: relative;
+            z-index: 1;
+            width: 260px;
+            max-width: 92%;
+            background: #000;
+            border: 3px solid #cc0000;
+            box-shadow: 0 0 0 1px #000, 0 4px 12px rgba(0,0,0,0.6);
+            font-family: 'Courier New', 'MS Sans Serif', monospace;
+            margin-top: -24rem;
+            margin-right: auto;
+            margin-bottom: 0;
+            margin-left: 52.5rem;
+            opacity: 0;
+            animation: termWindowPop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+            animation-delay: 0.24s;
+        }
+        .term-user-window .term-404-title-bar {
+            background: #aa0000;
+            border-bottom: 2px solid #cc0000;
+        }
+        .term-user-window .term-user-body {
+            padding: 14px;
+            text-align: center;
+            background: #000;
+        }
+        .term-user-window .term-user-img {
+            width: 100%;
+            max-width: 220px;
+            height: 220px;
+            object-fit: cover;
+            border: none;
+            outline: none;
+            display: block;
+            margin: 0 auto;
+            filter: grayscale(100%) brightness(1.4) contrast(1.1);
+        }
+
+        /* Termination numbers grid window (white glowing digits) */
+        .term-numbers-window {
+            width: 340px;
+            max-width: 92%;
+            background: #000;
+            border: 3px solid #cc0000;
+            box-shadow: 0 0 0 1px #000, 0 4px 12px rgba(0,0,0,0.6);
+            font-family: 'Courier New', monospace;
+            margin-top: -31rem;
+            margin-right: auto;
+            margin-bottom: 0;
+            margin-left: 4rem;
+            opacity: 0;
+            animation: termWindowPop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+            animation-delay: 0.48s;
+        }
+        .term-numbers-window .term-404-title-bar {
+            background: #aa0000;
+            border-bottom: 2px solid #cc0000;
+        }
+        .term-numbers-window .term-numbers-body {
+            padding: 16px 20px;
+            background: #000;
+        }
+        .term-numbers-window .term-numbers-grid {
+            font-size: 0.85rem;
+            line-height: 1.5;
+            letter-spacing: 2px;
+            color: #fff;
+            text-shadow: 0 0 8px rgba(255,255,255,0.6), 0 0 4px rgba(255,255,255,0.4);
+            white-space: pre;
+            margin: 0;
+        }
+
+        /* Termination box ASCII window (white) */
+        .term-box-ascii-window {
+            width: min(280px, 90vw);
+            max-width: 92%;
+            margin-left: 60rem;
+            margin-top: -22.75rem;
+            align-self: flex-start;
+            background: #000;
+            border: 3px solid #cc0000;
+            box-shadow: 0 0 0 1px #000, 0 4px 12px rgba(0,0,0,0.6);
+            font-family: 'Courier New', monospace;
+            opacity: 0;
+            animation: termWindowPop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+            animation-delay: 0.6s;
+        }
+        .term-box-ascii-window .term-404-title-bar {
+            background: #aa0000;
+            border-bottom: 2px solid #cc0000;
+        }
+        .term-box-ascii-window .term-box-ascii-body {
+            padding: 10px 60px;
+            background: #000;
+            overflow: hidden;
+        }
+        .term-box-ascii-window .term-box-ascii-pre {
+            margin: 0;
+            font-size: clamp(0.45rem, 1.7vmin, 0.65rem);
+            line-height: 1.1;
+            white-space: pre;
+            color: #fff;
+            text-shadow: 0 0 6px rgba(255,255,255,0.5);
+            display: block;
+            overflow: hidden;
+            max-width: 100%;
+        }
+
+        .cursor {
+            display:inline-block;
+            width: 10px;
+            animation: blinkCursor 800ms steps(1,end) infinite;
+        }
+        @keyframes blinkCursor { 50% { opacity: 0; } }
+        
+        /* ONBOARDING */
+        #onboarding-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.95); z-index: 2000; display: flex; align-items: center; justify-content: center; }
+        .window-frame { width: 450px; border: 1px solid #00ff41; background: #050505; }
+        .window-header { background: #00ff41; color: #050505; padding: 5px 10px; font-size: 0.7rem; font-weight: bold; }
+        .window-body { padding: 30px; text-align: left; }
+        .onboarding-q { margin-bottom: 25px; }
+        .onboarding-q label { display: block; font-size: 0.6rem; color: #008833; letter-spacing: 2px; margin-bottom: 8px; }
+        .onboarding-q input { width: 100%; background: transparent; border: 1px solid #1a1a1a; color: #00ff41; padding: 10px; outline: none; font-family: inherit; text-transform: uppercase; box-sizing: border-box; }
+        #start-session { width: 100%; background: #00ff41; border: none; color: #050505; padding: 12px; cursor: pointer; font-family: inherit; font-weight: bold; letter-spacing: 2px; }
+
+        /* LOADING */
+        #loading-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.95); z-index: 2400; display: none; align-items: center; justify-content: center; }
+        .loading-box { width: 520px; border: 1px solid #00ff41; background: #050505; padding: 28px 30px; box-sizing: border-box; }
+        .loading-logo { text-align: center; margin-bottom: 20px; }
+        .loading-logo img { display: block; margin: 0 auto; max-width: min(320px, 70vw); max-height: 160px; width: auto; height: auto; object-fit: contain; }
+        .loading-title { font-size: 0.8rem; letter-spacing: 3px; color: #00ff41; margin-bottom: 18px; }
+        .loading-bar { width: 100%; height: 10px; border: 1px solid #1a1a1a; background: transparent; box-sizing: border-box; position: relative; overflow: hidden; }
+        /* faint “bar slots” across the whole track */
+        .loading-bar::after{
+            content:"";
+            position:absolute;
+            inset:0;
+            pointer-events:none;
+            background: repeating-linear-gradient(
+                90deg,
+                rgba(0,255,65,0.12) 0px,
+                rgba(0,255,65,0.12) 2px,
+                rgba(0,0,0,0) 2px,
+                rgba(0,0,0,0) 6px
+            );
+            opacity: 0.55;
+        }
+        /* progress made of vertical bars (not a solid fill) */
+        .loading-bar-fill { height: 100%; width: 0%; background: repeating-linear-gradient(90deg, rgba(0,255,65,1) 0px, rgba(0,255,65,1) 2px, rgba(0,0,0,0) 2px, rgba(0,0,0,0) 6px); }
+        @keyframes loadFill { from { width: 0%; } to { width: 100%; } }
+
+        /* FINAL FILE */
+        #final-file-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.98); z-index: 3000; display: none; align-items: center; justify-content: center; }
+        .file-card { border: 1px solid #00ff41; width: 500px; padding: 40px; background: #050505; text-align: left; position: relative; }
+        .file-photo { width: 100px; height: 100px; border: 1px solid #00ff41; filter: grayscale(100%) contrast(120%); margin-bottom: 20px; object-fit: cover; }
+        .file-data { font-size: 0.9rem; line-height: 1.8; margin-top: 20px; }
+        .file-label { color: #1a1a1a; margin-right: 10px; }
+        .card-home-btn { display: inline-block; margin-top: 40px; padding: 10px 20px; border: 1px solid #00ff41; color: #00ff41; text-decoration: none; font-size: 0.8rem; letter-spacing: 2px; }
+
+        /* CHAT UI — user picture left of type bar, aligned at bottom */
+        #input-row {
+            position: absolute;
+            left: 50%;
+            transform: translateX(-50%);
+            bottom: 22px;
+            display: flex;
+            align-items: flex-end;
+            gap: 12px;
+            z-index: 200;
+            max-width: calc(100vw - 40px);
+        }
+        #user-id-card { display: flex; flex-direction: column; align-items: center; border: 1px solid rgba(0,255,65,0.4); padding: 10px; background: rgba(10, 10, 10, 0.9); box-shadow: inset 0 0 6px rgba(0,255,65,0.3), inset 0 0 3px rgba(0,255,65,0.2); flex-shrink: 0; }
+        #user-photo { width: 100px; height: 100px; object-fit: cover; border: 1px solid #00ff41; filter: grayscale(100%); margin-bottom: 8px; }
+
+        /* WRITE BAR (input) */
+        #input-area{
+            width: min(600px, calc(100vw - 40px));
+            max-width: 100%;
+            flex: 1;
+            min-width: 0;
+        }
+        input#userInput {
+            width: 100%;
+            background: rgba(0,0,0,0.6);
+            border: 1px solid rgba(0,255,65,0.4);
+            box-shadow: inset 0 2px 8px rgba(0,0,0,0.8), inset 0 1px 4px rgba(0,0,0,0.6), inset 0 0 12px rgba(0,255,65,0.3), inset 0 0 6px rgba(0,255,65,0.2); /* bring back visible “writing bar” */
+            color: #ffffff;
+            padding: 14px 20px;
+            font-size: 14px;
+            outline: none;
+            text-align: center;
+            text-transform: none;
+            letter-spacing: 0.18em;
+        }
+        #webcam, #canvas { display: none; }
+
+        /* Responsive: tablet and below */
+        @media (max-width: 1024px) {
+            #topbar { padding: 16px 20px 0; }
+            #display-container { width: min(90%); max-width: 90%; height: 88%; padding-top: 40px; }
+            #input-row { bottom: 16px; max-width: calc(100vw - 40px); gap: 10px; }
+            #user-id-card { padding: 10px; }
+            #input-area { width: 100%; max-width: 100%; }
+            .window-frame { width: min(450px, 92vw); }
+            .loading-box { width: min(520px, 92vw); }
+            .file-card { width: min(500px, 92vw); padding: 24px; }
+        }
+        @media (max-width: 768px) {
+            #topbar { padding: 12px 12px 0; }
+            .pf-topbar .pf-tab { padding: 8px 6px; font-size: 0.65rem; letter-spacing: 0.5px; }
+            .pf-topbar .pf-lock svg { width: 12px; height: 12px; }
+            #display-container { width: min(90%); max-width: 90%; height: 88%; padding-top: 24px; }
+            #input-row { bottom: 12px; max-width: calc(100vw - 24px); gap: 8px; }
+            #user-id-card { padding: 8px; }
+            #user-photo { width: 72px; height: 72px; }
+            #input-area { width: 100%; }
+            input#userInput { padding: 10px 14px; font-size: 13px; }
+            .window-frame { width: 92vw; }
+            .window-body { padding: 20px; }
+            .loading-box { width: 92vw; padding: 20px; }
+            .file-card { width: 92vw; padding: 20px; }
+            .file-photo { width: 80px; height: 80px; }
+            .phase-screen { padding: 16px 20px !important; font-size: 0.75rem !important; }
+        }
+        @media (max-width: 480px) {
+            .pf-topbar .pf-left .pf-tab { font-size: 0.6rem; }
+            #display-container { width: min(90%); max-width: 90%; height: 88%; padding-top: 16px; }
+            #input-row { bottom: 8px; max-width: calc(100vw - 16px); gap: 6px; }
+            #user-id-card { width: auto; padding: 6px; }
+            #user-photo { width: 56px; height: 56px; }
+            #input-area { width: 100%; }
+        }
+    </style>
+</head>
+<body>
+    <div id="topbar">
+                <div class="pf-topbar">
+                    <div class="pf-left">
+                        <div class="pf-tab" onclick="show('patients')">Patients Files <span class="pf-lock" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 11V8a4 4 0 0 1 8 0v3"/><rect x="5" y="11" width="14" height="10" rx="2"/></svg></span></div>
+                        <div class="pf-tab " onclick="show('about')">About</div>
+                        <div class="pf-tab " onclick="show('mail')">Mail <span class="pf-lock" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 11V8a4 4 0 0 1 8 0v3"/><rect x="5" y="11" width="14" height="10" rx="2"/></svg></span></div>
+                        <a class="pf-tab active" href="/chat-page">Start experiment</a>
+                    </div>
+                </div>
+            </div>
+
+    <div id="main-view">
+        <div id="onboarding-overlay">
+            <div class="window-frame">
+                <div class="window-header"><span>INTAKE_MODULE_V3.1</span></div>
+                <div class="window-body">
+                    <div class="onboarding-q"><label>NAME</label><input type="text" id="ob-name" name="ob_name" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+                    <div class="onboarding-q"><label>AGE</label><input type="text" id="ob-age" name="ob_age" autocomplete="off" inputmode="numeric" autocapitalize="off" spellcheck="false"></div>
+                    <div class="onboarding-q"><label>STATUS</label><input type="text" id="ob-status" name="ob_status" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+                    <button id="start-session" onclick="beginSession()">INITIALIZE</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="loading-overlay">
+            <div class="loading-box">
+                <div class="loading-logo"><img src="/logo3.png" alt=""></div>
+                <div class="loading-title">Experment #78</div>
+                <div class="loading-bar"><div id="loading-fill" class="loading-bar-fill"></div></div>
+            </div>
+        </div>
+
+        <div id="final-file-overlay">
+            <div class="file-card">
+                <div style="font-size: 0.6rem; opacity: 0.5;">HUB_ARCHIVE // SUBJECT_FILE_31</div>
+                <img id="final-photo" class="file-photo">
+                <div class="file-data">
+                    <div><span class="file-label">NAME:</span> <span id="final-name"></span></div>
+                    <div><span class="file-label">AGE:</span> <span id="final-age"></span></div>
+                    <div><span class="file-label">STATUS:</span> <span id="final-status"></span></div>
+                </div>
+                <a href="/" class="card-home-btn">(HOME_DIRECTORY)</a>
+            </div>
+        </div>
+
+        <div id="display-container">
+            <canvas id="dot-grid-canvas"></canvas>
+            <div id="termination-overlay" class="crt-scanlines" aria-hidden="true"></div>
+        </div>
+        <div id="input-row">
+            <div id="user-id-card">
+                <img id="user-photo" src="" alt="[SCANNING]">
+                <div style="font-size: 0.5rem; text-align: left; width: 100%;">
+                    NAME: <span id="card-name">---</span>
+                </div>
+            </div>
+            <div id="input-area"><input type="text" id="userInput" placeholder="INPUT DATA..." autofocus autocomplete="off"></div>
+        </div>
+
+        <video id="webcam" autoplay playsinline></video>
+        <canvas id="canvas"></canvas>
+    </div>
+
+    <script>
+        // portal-style nav handler (index.html uses real navigation)
+        function show(section) {
+            const s = (section || '').toString().trim().toLowerCase();
+            if (!s) return;
+            window.location.href = `/?section=${encodeURIComponent(s)}`;
+        }
+
+        function clearIntakeFields() {
+            ['ob-name', 'ob-age', 'ob-status'].forEach((id) => {
+                const el = document.getElementById(id);
+                if (el) el.value = '';
+            });
+        }
+
+        const dotCanvas = document.getElementById('dot-grid-canvas');
+        const dotCtx = dotCanvas.getContext('2d');
+        const input = document.getElementById('userInput');
+        const terminationOverlay = document.getElementById('termination-overlay');
+        const topbar = document.getElementById('topbar');
+        let currentSubject = {};
+        const loadingOverlay = document.getElementById('loading-overlay');
+        const loadingFill = document.getElementById('loading-fill');
+
+        const DOT = {
+            // Keep 1 char per "cell": bigger font -> bigger spacing
+            spacing: 18,
+            radius: 1.15,
+            color: 'rgba(0,255,65,0.95)',
+            glow: 'rgba(0,255,65,0.22)',
+            bg: '#050505',
+            textColor: 'rgba(255,255,255,0.92)',
+            fontPx: 20,
+            font: '20px "Courier New", monospace',
+            startCol: 2,
+            startRow: 3
+        };
+
+        let typingInterval = null;
+        let grid = { cols: 0, rows: 0, dpr: 1 };
+        let lastDrawnCells = []; // cells where we drew characters (for delete animation)
+        let jobId = 0; // cancels in-flight animations
+        let chatLocked = false;
+        const userInputHistory = [];
+        const assistantHistory = [];
+
+        function showLoading(show) {
+            if (!loadingOverlay || !loadingFill) return;
+            if (!show) {
+                loadingOverlay.style.display = 'none';
+                const termBtn = document.getElementById('termination-btn');
+                if (termBtn) termBtn.style.display = 'block';
+                return;
+            }
+
+            // restart bar animation every time
+            loadingFill.style.animation = 'none';
+            // force reflow
+            void loadingFill.offsetHeight;
+            loadingFill.style.animation = 'loadFill 2s linear forwards';
+
+            loadingOverlay.style.display = 'flex';
+        }
+
+        function resizeDotCanvas() {
+            const rect = dotCanvas.getBoundingClientRect();
+            const dpr = window.devicePixelRatio || 1;
+            grid.dpr = dpr;
+
+            dotCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
+            dotCanvas.height = Math.max(1, Math.floor(rect.height * dpr));
+
+            dotCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            grid.cols = Math.floor(rect.width / DOT.spacing);
+            grid.rows = Math.floor(rect.height / DOT.spacing);
+            resetDotScreen();
+        }
+
+        function syncTerminationOffset() {
+            if (!terminationOverlay || !topbar) return;
+            const h = Math.ceil(topbar.getBoundingClientRect().height);
+            // nudge for visual breathing room under the bar
+            terminationOverlay.style.setProperty('--term-safe-top', `${h + 8}px`);
+        }
+
+        function resetDotScreen() {
+            const rect = dotCanvas.getBoundingClientRect();
+            dotCtx.clearRect(0, 0, rect.width, rect.height);
+            dotCtx.fillStyle = DOT.bg;
+            dotCtx.fillRect(0, 0, rect.width, rect.height);
+
+            dotCtx.save();
+            dotCtx.shadowColor = DOT.glow;
+            dotCtx.shadowBlur = 2;
+            dotCtx.fillStyle = DOT.color;
+
+            const startX = DOT.spacing / 2;
+            const startY = DOT.spacing / 2;
+            for (let r = 0; r < grid.rows; r++) {
+                const y = startY + r * DOT.spacing;
+                for (let c = 0; c < grid.cols; c++) {
+                    const x = startX + c * DOT.spacing;
+                    dotCtx.beginPath();
+                    dotCtx.arc(x, y, DOT.radius, 0, Math.PI * 2);
+                    dotCtx.fill();
+                }
+            }
+            dotCtx.restore();
+        }
+
+        function drawDotAtCell(col, row) {
+            const startX = DOT.spacing / 2;
+            const startY = DOT.spacing / 2;
+            const x = startX + col * DOT.spacing;
+            const y = startY + row * DOT.spacing;
+
+            dotCtx.save();
+            dotCtx.shadowColor = DOT.glow;
+            dotCtx.shadowBlur = 2;
+            dotCtx.fillStyle = DOT.color;
+            dotCtx.beginPath();
+            dotCtx.arc(x, y, DOT.radius, 0, Math.PI * 2);
+            dotCtx.fill();
+            dotCtx.restore();
+        }
+
+        function clearCell(col, row) {
+            const startX = DOT.spacing / 2;
+            const startY = DOT.spacing / 2;
+            const x = startX + col * DOT.spacing;
+            const y = startY + row * DOT.spacing;
+            dotCtx.fillStyle = DOT.bg;
+            dotCtx.fillRect(x - DOT.spacing / 2, y - DOT.spacing / 2, DOT.spacing, DOT.spacing);
+        }
+
+        function drawChar(ch, col, row) {
+            clearCell(col, row);
+            const startX = DOT.spacing / 2;
+            const startY = DOT.spacing / 2;
+            const x = startX + col * DOT.spacing;
+            const y = startY + row * DOT.spacing;
+
+            dotCtx.save();
+            dotCtx.imageSmoothingEnabled = false;
+            dotCtx.textRenderingOptimization = 'optimizeSpeed';
+            dotCtx.font = DOT.font;
+            dotCtx.fillStyle = DOT.textColor;
+            dotCtx.textAlign = 'center';
+            dotCtx.textBaseline = 'middle';
+            dotCtx.fillText(ch, Math.round(x), Math.round(y));
+            dotCtx.restore();
+        }
+
+        function stopTyping() {
+            if (typingInterval) clearInterval(typingInterval);
+            typingInterval = null;
+            jobId += 1;
+        }
+
+        function persistPatientRecord() {
+            try {
+                localStorage.setItem('last_patient', JSON.stringify(currentSubject));
+            } catch (_) {}
+            try {
+                const patients = JSON.parse(localStorage.getItem('patients_list') || '[]');
+                const record = {
+                    caseNumber: currentSubject.caseNumber || generateCaseNumber(),
+                    name: currentSubject.name || 'UNKNOWN',
+                    age: currentSubject.age || '--',
+                    status: currentSubject.status || '---',
+                    photo: currentSubject.photoFiltered || currentSubject.photo || '',
+                    photoFiltered: currentSubject.photoFiltered || null,
+                    photoRaw: null,
+                    secret: currentSubject.secret || "Reason not archived.",
+                    mainFeeling: (typeof userInputHistory !== 'undefined' && userInputHistory.length) ? userInputHistory.join(' | ') : (currentSubject.secret || "—"),
+                    turns: currentSubject.turns || 0,
+                    startedAt: currentSubject.startedAt || Date.now(),
+                    completedAt: Date.now()
+                };
+                patients.push(record);
+                localStorage.setItem('patients_list', JSON.stringify(patients));
+            } catch (e) {
+                try {
+                    const patients = JSON.parse(localStorage.getItem('patients_list') || '[]');
+                    patients.push({
+                        caseNumber: generateCaseNumber(),
+                        name: currentSubject.name || 'UNKNOWN',
+                        age: currentSubject.age || '--',
+                        status: currentSubject.status || '---',
+                        photo: '',
+                        photoFiltered: null,
+                        secret: currentSubject.secret || "—",
+                        mainFeeling: (typeof userInputHistory !== 'undefined' && userInputHistory.length) ? userInputHistory.join(' | ') : "—",
+                        turns: currentSubject.turns || 0,
+                        startedAt: currentSubject.startedAt || Date.now(),
+                        completedAt: Date.now()
+                    });
+                    localStorage.setItem('patients_list', JSON.stringify(patients));
+                } catch (_) {}
+            }
+        }
+
+        function buildMemoryDumpLines(userLines, assistantLines) {
+            const hex = [
+                "0x0041_ALAA_ERROR",
+                "0x00FF41_KERNEL",
+                "0x13B7_STACK",
+                "0xC0DE_DUMP",
+                "0xDEAD_LOOP",
+                "0x31_PROTOCOL"
+            ];
+            const out = [];
+            const merged = [];
+            const max = Math.max(userLines.length, assistantLines.length);
+            for (let i = 0; i < max; i++) {
+                if (userLines[i]) merged.push(`USR> ${userLines[i]}`);
+                if (assistantLines[i]) merged.push(`SYS> ${assistantLines[i]}`);
+            }
+            const base = merged.length ? merged : ["USR> [NO_INPUT_CAPTURED]"];
+            for (let i = 0; i < 140; i++) {
+                const pick = base[i % base.length];
+                const code = hex[i % hex.length];
+                out.push(`${code} :: ${pick}`.slice(0, 90));
+            }
+            return out;
+        }
+
+        function buildMeltText(userLines, assistantLines) {
+            const fragments = userLines.slice(-6).map(s => s.toUpperCase().slice(0, 52));
+            const replyFrags = assistantLines.slice(-4).map(s => s.toUpperCase().slice(0, 52));
+            const mix = fragments.concat(replyFrags);
+            const extra = [
+                "0x0041_ALAA_ERROR",
+                "HEX_CODE: 00 FF 41",
+                "MIRROR_PTR_OVERFLOW",
+                "STACKFRAME: KERNEL_V3.1"
+            ];
+            return mix.concat(extra).join("\n");
+        }
+
+        function typeBootSequence(preEl, done) {
+            const lines = [
+                "BEZALEL_AI_HUB // KERNEL_V3.1 // COLLAB: PROF_WEIZENBAUM.",
+                "",
+                "CHECKING_MEMORY... 640KB_OK.",
+                "SEARCHING_FOR_SUBJECT_ALAA... FOUND.",
+                "RECOVERING_INTAKE_LOG... SUCCESS.",
+                "RECALIBRATING_PERCEPTION_FILTER... OK.",
+                "LAST_MODIFIED: 14_MAY_1966 (Mandela Effect trigger)."
+            ];
+            let li = 0;
+            let ci = 0;
+            let current = "";
+            const tick = () => {
+                if (li >= lines.length) {
+                    if (typeof done === 'function') setTimeout(done, 650);
+                    return;
+                }
+                const targetLine = lines[li];
+                if (ci >= targetLine.length) {
+                    current += "\n";
+                    li += 1;
+                    ci = 0;
+                    preEl.textContent = current;
+                    setTimeout(tick, 180);
+                    return;
+                }
+                current += targetLine.charAt(ci);
+                ci += 1;
+                preEl.textContent = current;
+                setTimeout(tick, 18);
+            };
+            tick();
+        }
+
+        const terminationAsciiArt = [
+            "                     ___..-.---.---.--..___",
+            "               _..-- `.`.   `.  `.  `.      --.._",
+            "              /    ___________\\   \\   \\______    \\",
+            "              |   |.-----------`.  `.  `.---.|   |",
+            "              |`. |'  \\`.        \\   \\   \\  '|   |",
+            "              |`. |'   \\ `-._     `.  `.  `.'|   |",
+            "             /|   |'    `-._o)\\  /(o\\   \\   \\|   |\\",
+            "           .' |   |'  `.     .'  '.  `.  `.  `.  | `.",
+            "          /  .|   |'    `.  (_.==._)   \\   \\   \\ |.  \\         _.--.",
+            "        .' .' |   |'      _.-======-._  `.  `.  `. `. `.    _.-_.-'\\\\",
+            "       /  /   |   |'    .'   |_||_|   `.  \\   \\   \\  \\  \\ .'_.'     ||",
+            "      / .'    |`. |'   /_.-'========`-._\\  `.  `-._`._`. \\(.__      :|",
+            "     ( '      |`. |'.______________________.'\\      _.) ` )`-._`-._/ /",
+            "      \\\\      |   '.------------------------.'`-._-'    //     `-._.'",
+            "      _\\\\_    \\    | AMIGA  O O O O * * `.`.|    '     //",
+            "     (_  _)    '-._|________________________|_.-'|   _//_",
+            "     /  /      /`-._      |`-._     / /      /   |  (_  _)",
+            "   .'   \\     |`-._ `-._   `-._`-._/ /      /    |    \\  \\",
+            "  /      `.   |    `-._ `-._   `-._|/      /     |    /   `.",
+            " /  / / /. )  |  `-._  `-._ `-._          /     /   .'      \\",
+            "| | | \\ \\|/   |  `-._`-._  `-._ `-._     /     /.  ( .\\ \\ \\  \\",
+            " \\ \\ \\ \\/     |  `-._`-._`-._  `-._ `-._/     /  \\  \\|/ / | | |",
+            "  `.\\_\\/       `-._  `-._`-._`-._  `-._/|    /|   \\   \\/ / / /",
+            "              /    `-._  `-._`-._  ||   / |    \\   \\/_/.'",
+            "            .'         `-._  `-._`-._  ||  /  |     \\",
+            "   LGB     /           / . `-._  `-._  || /   |      \\",
+            "          '\\          / /      `-._    ||/'._.'       \\",
+            "           \\`.      .' /           `-._|/              \\",
+            "            `.`-._.' .'               \\               .'",
+            "              `-.__\\/                 `\\            .' '",
+            "                                       \\`.       _.' .'",
+            "                                        `.`-._.-' _.'"
+        ].join("\n");
+
+        const phase3AsciiArt = [
+            "                    ..                         ",
+            "                                 a88o                        ",
+            "                   .--..        :8()8:                       ",
+            "                  :-'-. '-.    .-'88\"                        ",
+            "                       `.  : .'                              ",
+            "                         `. '-._____                         ",
+            "                           i_..--\"\\ \".                       ",
+            "    _________              :       '-i                       ",
+            "   :         :       i'-._:__.-'i                            ",
+            "    :_______:        '.        .'                            ",
+            "    |8888888|          \\      /                              ",
+            "    :8888888:           i    i                               ",
+            "     :88888:            |    |                               ",
+            "     |88888|            !    !                               ",
+            "     |88888|           i     _i______                         ",
+            "   __:$$$$$:.....------\"\"\"\"\"\"        \"\"\"\"--------.....__     ",
+            "  :                                                     :    ",
+            " :                                               __     |    ",
+            " |              .--'\"-...__...-\"'--.            /F:\\    |    ",
+            " |          .--'                    `--.        \\__/    |    ",
+            " :        .'                            `.              :    ",
+            ":        :    \"-.___..        ..___.-\"    :      __      :   ",
+            "|       :        \"\" \" \".    .\" \" \"\"        :    /S:\\     |   ",
+            "|       :          /-.        .-\\          :    \\__/     |   ",
+            "|      :        /-' ()'/    \\'() '-\\        :            |   ",
+            "|      :        '.__.-'  ..  '-.__.'        :    __      |   ",
+            ":      :                '  `                :   /C:\\     :   ",
+            " :    :               .'    '.               :  \\__/    :    ",
+            " |    :                 .__.                 :          |    ",
+            " |    :                                      :          |    ",
+            " |    :               .-.__.-.               :          |    ",
+            " |     :            .'!   y ! '.            :           |    ",
+            " |     :           :   `. `i :  :           :           |    ",
+            " :      `.          '-..-`-..'-'          .'            :    ",
+            "  :       `._                          .-'  _________  :     ",
+            "  |          `.                      .'    :=)=(=)=(=: |     ",
+            "  |            `-.__            __.-'      :)=(=)=(=): |     ",
+            "  |                 ``--....--\"\"           :=)=(=)=(=: |     ",
+            "  : fsc                                     \"\"\"\"\"\"\"\"\"\"  :     ",
+            "   `-._______                                 ______.-'     "
+        ].join("\n");
+
+        const termBoxAsciiArt = [
+            "       ______________",
+            "        /             /|",
+            "       /             / |",
+            "      /____________ /  |",
+            "     | ___________ |   |",
+            "     ||           ||   |",
+            "     ||           ||   |",
+            "     ||           ||   |",
+            "     ||___________||   |",
+            "     |   _______   |  /",
+            "    /|  (_______)  | /",
+            "   ( |_____________|/",
+            "    \\",
+            ".=======================.",
+            "| ::::::::::::::::  ::: |",
+            "| ::::::::::::::[]  ::: |",
+            "|   -----------     ::: |",
+            "`-----------------------'"
+        ].join("\n");
+
+        function startTerminationSequence(opts = {}) {
+            const { skipPersist = false, skipToPhase3 = false } = opts || {};
+            if (chatLocked) return;
+            chatLocked = true;
+            input.disabled = true;
+            input.placeholder = "SESSION_LOCKED";
+            stopTyping();
+            if (!skipPersist) persistPatientRecord();
+
+            // dim dots behind the overlay
+            dotCanvas.style.opacity = '0.15';
+
+            if (!terminationOverlay) return;
+            const termBtn = document.getElementById('termination-btn');
+            if (termBtn) termBtn.style.display = 'none';
+            terminationOverlay.classList.add('active');
+            document.body.classList.add('termination-phase');
+            try { sessionStorage.setItem('termination_seen', '1'); } catch (_) {}
+            terminationOverlay.innerHTML = "";
+
+            function showPhase3() {
+                const userName = (currentSubject && currentSubject.name) ? String(currentSubject.name).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') : 'ALAA';
+                terminationOverlay.innerHTML = "";
+                const p3 = document.createElement('div');
+                p3.className = 'phase-screen phase3';
+                const out = document.createElement('pre');
+                out.className = 'prompt';
+                out.innerHTML =
+`C:\\HUB\\PATIENTS\\${userName}&gt; <span class="cursor">_</span>
+
+RESEARCH_NOTE: Subject 31 successfully triggered Protocol_Termination.
+Attachment levels exceeded safety parameters. Purge recommended..`;
+                p3.appendChild(out);
+                const dialog404 = document.createElement('div');
+                dialog404.className = 'term-404-dialog';
+                dialog404.innerHTML = `
+                    <div class="term-404-title-bar">
+                        <span>ERROR 404</span>
+                        <button type="button" class="term-404-close" aria-label="Close">&times;</button>
+                    </div>
+                    <div class="term-404-body">
+                        <div class="term-404-ascii-wrap"><pre id="term-404-ascii-pre"></pre></div>
+                        <div class="term-404-msg">Leave me alone</div>
+                    </div>
+                `;
+                dialog404.querySelector('#term-404-ascii-pre').textContent = phase3AsciiArt;
+                dialog404.querySelector('.term-404-close').addEventListener('click', function () {
+                    dialog404.classList.add('term-window-closed');
+                });
+                p3.appendChild(dialog404);
+                const mailWindow = document.createElement('div');
+                mailWindow.className = 'term-mail-window';
+                mailWindow.innerHTML = `
+                    <div class="term-404-title-bar">
+                        <span>MAIL</span>
+                        <button type="button" class="term-404-close" aria-label="Close">&times;</button>
+                    </div>
+                    <div class="term-mail-body">
+                        <div class="term-mail-msg">you have a new mail</div>
+                        <a href="/?section=mail&direct=1" class="term-mail-btn">Open Mail</a>
+                    </div>
+                `;
+                p3.appendChild(mailWindow);
+                const userWindow = document.createElement('div');
+                userWindow.className = 'term-user-window';
+                userWindow.innerHTML = `
+                    <div class="term-404-title-bar">
+                        <span>SUBJECT_FILE</span>
+                        <button type="button" class="term-404-close" aria-label="Close">&times;</button>
+                    </div>
+                    <div class="term-user-body">
+                        <img class="term-user-img" id="term-user-img" src="" alt="Subject" onerror="this.style.display='none'">
+                    </div>
+                `;
+                let userPhotoSrc = (currentSubject && (currentSubject.photoFiltered || currentSubject.photo)) ? (currentSubject.photoFiltered || currentSubject.photo) : '';
+                if (!userPhotoSrc) {
+                    try {
+                        const lastPatient = JSON.parse(localStorage.getItem('last_patient') || 'null');
+                        if (lastPatient && (lastPatient.photoFiltered || lastPatient.photo)) userPhotoSrc = lastPatient.photoFiltered || lastPatient.photo;
+                    } catch (_) {}
+                }
+                if (!userPhotoSrc) {
+                    try {
+                        const patients = JSON.parse(localStorage.getItem('patients_list') || '[]');
+                        const prev = patients.length ? patients[patients.length - 1] : null;
+                        if (prev && (prev.photoFiltered || prev.photo)) userPhotoSrc = prev.photoFiltered || prev.photo;
+                    } catch (_) {}
+                }
+                const termUserImg = userWindow.querySelector('#term-user-img');
+                if (termUserImg && userPhotoSrc) termUserImg.src = userPhotoSrc;
+                userWindow.querySelector('.term-404-close').addEventListener('click', function () {
+                    userWindow.classList.add('term-window-closed');
+                });
+                p3.appendChild(userWindow);
+                const clockWindow = document.createElement('div');
+                clockWindow.className = 'term-clock-window';
+                clockWindow.innerHTML = `
+                    <div class="term-404-title-bar">
+                        <span>CLOCK</span>
+                        <button type="button" class="term-404-close" aria-label="Close">&times;</button>
+                    </div>
+                    <div class="term-clock-body">
+                        <div class="term-clock-time" id="term-clock-time">03:29:00</div>
+                    </div>
+                `;
+                (function () {
+                    let totalSeconds = 3 * 3600 + 29 * 60 + 0;
+                    const el = clockWindow.querySelector('#term-clock-time');
+                    function pad2(n) { return String(n).padStart(2, '0'); }
+                    function tick() {
+                        const h = Math.floor(totalSeconds / 3600) % 24;
+                        const m = Math.floor((totalSeconds % 3600) / 60);
+                        const s = totalSeconds % 60;
+                        if (el) el.textContent = pad2(h) + ':' + pad2(m) + ':' + pad2(s);
+                        totalSeconds += 1;
+                    }
+                    tick();
+                    const clockInterval = setInterval(tick, 1000);
+                    clockWindow._clockInterval = clockInterval;
+                })();
+                clockWindow.querySelector('.term-404-close').addEventListener('click', function () {
+                    if (clockWindow._clockInterval) clearInterval(clockWindow._clockInterval);
+                    clockWindow.classList.add('term-window-closed');
+                });
+                p3.appendChild(clockWindow);
+                const numbersWindow = document.createElement('div');
+                numbersWindow.className = 'term-numbers-window';
+                function rand4() { return String(1000 + Math.floor(Math.random() * 9000)); }
+                const gridRows = [
+                    ['9319', '6613', '8833', '2159'],
+                    ['2676', '2630', '2865', '4767'],
+                    ['5374', '7240', '2001', '7745'],
+                    ['2746', '9952', '1707', '4544'],
+                    ['4153', '9436', '6992', '4694'],
+                    ['3802', '7284', '4899', '9752'],
+                    ['3895', '8821', '7376', '6754']
+                ];
+                const gridHtml = gridRows.map(row =>
+                    row.map(n => `[<span class="term-num-cell">${n}</span>]`).join(' ')
+                ).join('\n');
+                numbersWindow.innerHTML = `
+                    <div class="term-404-title-bar">
+                        <span>DATA_STREAM</span>
+                        <button type="button" class="term-404-close" aria-label="Close">&times;</button>
+                    </div>
+                    <div class="term-numbers-body">
+                        <pre class="term-numbers-grid">${gridHtml}</pre>
+                    </div>
+                `;
+                const cells = numbersWindow.querySelectorAll('.term-num-cell');
+                const numbersInterval = setInterval(() => {
+                    cells.forEach(el => { el.textContent = rand4(); });
+                }, 180);
+                numbersWindow._numbersInterval = numbersInterval;
+                numbersWindow.querySelector('.term-404-close').addEventListener('click', function () {
+                    if (numbersWindow._numbersInterval) clearInterval(numbersWindow._numbersInterval);
+                    numbersWindow.classList.add('term-window-closed');
+                });
+                p3.appendChild(numbersWindow);
+                const boxAsciiWindow = document.createElement('div');
+                boxAsciiWindow.className = 'term-box-ascii-window';
+                boxAsciiWindow.innerHTML = `
+                    <div class="term-404-title-bar">
+                        <span>TERM_BOX</span>
+                        <button type="button" class="term-404-close" aria-label="Close">&times;</button>
+                    </div>
+                    <div class="term-box-ascii-body">
+                        <pre class="term-box-ascii-pre"></pre>
+                    </div>
+                `;
+                boxAsciiWindow.querySelector('.term-box-ascii-pre').textContent = termBoxAsciiArt;
+                boxAsciiWindow.querySelector('.term-404-close').addEventListener('click', function () {
+                    boxAsciiWindow.classList.add('term-window-closed');
+                });
+                p3.appendChild(boxAsciiWindow);
+                terminationOverlay.appendChild(p3);
+            }
+
+            if (skipToPhase3) {
+                showPhase3();
+                return;
+            }
+
+            // Phase 2 (boot) directly after termination (ASCII splash removed)
+            setTimeout(() => {
+                terminationOverlay.innerHTML = "";
+                const p2 = document.createElement('div');
+                p2.className = 'phase-screen phase2';
+                const pre = document.createElement('pre');
+                pre.className = 'boot';
+                p2.appendChild(pre);
+                terminationOverlay.appendChild(p2);
+                typeBootSequence(pre, showPhase3);
+            }, 0);
+        }
+
+        function randInt(min, max) {
+            return Math.floor(Math.random() * (max - min + 1)) + min;
+        }
+
+        function estimateRowsNeeded(text, startCol) {
+            const maxCol = grid.cols - 2;
+            let col = startCol;
+            let rowsUsed = 1;
+
+            for (const ch of Array.from(text)) {
+                if (ch === '\n') {
+                    rowsUsed += 1;
+                    col = startCol;
+                    continue;
+                }
+
+                if (col >= maxCol) {
+                    rowsUsed += 1;
+                    col = startCol;
+                }
+
+                col += 1; // advance one cell (spaces included)
+            }
+
+            return rowsUsed;
+        }
+
+        function pickRandomStart(text) {
+            const marginCol = 2;   // leave 2 dot-columns on the left (and right via maxCol)
+            const marginTop = 3;   // leave 3 dot-rows on top
+            const marginBottom = 3;// leave 3 dot-rows on bottom
+            // Ensure we have enough width so words won't be forced to split
+            const words = (text || "").split(/\s+/).filter(Boolean);
+            const longestWordLen = words.reduce((m, w) => Math.max(m, w.length), 0);
+            const minLineWidth = Math.max(12, Math.min(longestWordLen, Math.max(12, grid.cols - 4)));
+
+            const maxStartCol = grid.cols - 2 - minLineWidth;
+            if (maxStartCol <= marginCol) return { startCol: DOT.startCol, startRow: DOT.startRow };
+
+            for (let attempt = 0; attempt < 25; attempt++) {
+                const startCol = randInt(marginCol, maxStartCol);
+                const rowsNeeded = estimateRowsNeeded(text, startCol);
+                const maxStartRow = grid.rows - marginBottom - rowsNeeded;
+                if (maxStartRow <= marginTop) continue;
+                const startRow = randInt(marginTop, maxStartRow);
+                return { startCol, startRow };
+            }
+
+            return { startCol: DOT.startCol, startRow: DOT.startRow };
+        }
+
+        window.onload = () => {
+            if (performance.getEntriesByType("navigation")[0].type === "reload") window.location.href = "/";
+            resizeDotCanvas();
+            syncTerminationOffset();
+        };
+
+        function generateCaseNumber() {
+            const digits = Math.floor(10000000 + Math.random() * 90000000); // 8 digits
+            return `B${digits}`;
+        }
+
+        function mapRange(value, inMin, inMax, outMin, outMax) {
+            const t = (value - inMin) / (inMax - inMin);
+            return outMin + Math.max(0, Math.min(1, t)) * (outMax - outMin);
+        }
+
+        function applyPatientMatrixFilter(dataUrl, opts = {}) {
+            const vScale = opts.vScale ?? 4;      // lower = more detail
+            const threshold = opts.threshold ?? 40;
+            const outW = opts.outW ?? 260;
+            const outH = opts.outH ?? 230;
+            const glowBlur = opts.glowBlur ?? 8;
+            const green = opts.green ?? 'rgb(0,255,100)';
+
+            return new Promise((resolve) => {
+                const img = new Image();
+                img.onload = () => {
+                    const sampleW = Math.max(1, Math.floor(outW / vScale));
+                    const sampleH = Math.max(1, Math.floor(outH / vScale));
+
+                    // sample canvas (small)
+                    const samp = document.createElement('canvas');
+                    samp.width = sampleW;
+                    samp.height = sampleH;
+                    const sctx = samp.getContext('2d', { willReadFrequently: true });
+
+                    // crop to center to fill output
+                    const sw = Math.min(img.width, img.height);
+                    const sx = Math.floor((img.width - sw) / 2);
+                    const sy = Math.floor((img.height - sw) / 2);
+
+                    sctx.imageSmoothingEnabled = true;
+                    sctx.imageSmoothingQuality = 'high';
+                    sctx.drawImage(img, sx, sy, sw, sw, 0, 0, sampleW, sampleH);
+
+                    const pixels = sctx.getImageData(0, 0, sampleW, sampleH).data;
+
+                    // output canvas
+                    const out = document.createElement('canvas');
+                    out.width = outW;
+                    out.height = outH;
+                    const ctx = out.getContext('2d');
+                    ctx.fillStyle = '#000';
+                    ctx.fillRect(0, 0, outW, outH);
+
+                    ctx.shadowBlur = glowBlur;
+                    ctx.shadowColor = green;
+                    ctx.fillStyle = green;
+
+                    for (let y = 0; y < sampleH; y++) {
+                        for (let x = 0; x < sampleW; x++) {
+                            // mirror X like the user-facing camera
+                            const ix = (sampleW - x - 1);
+                            const idx = (ix + y * sampleW) * 4;
+                            const r = pixels[idx + 0];
+                            const g = pixels[idx + 1];
+                            const b = pixels[idx + 2];
+                            const bright = (r + g + b) / 3;
+                            if (bright > threshold) {
+                                const h = mapRange(bright, threshold, 255, 0, vScale * 2.5);
+                                const w = Math.max(1, vScale - 2);
+                                const cx = x * vScale + vScale / 2;
+                                const cy = y * vScale + vScale / 2;
+                                ctx.fillRect(cx - w / 2, cy - h / 2, w, h);
+                            }
+                        }
+                    }
+
+                    resolve(out.toDataURL('image/png'));
+                };
+                img.src = dataUrl;
+            });
+        }
+
+        async function beginSession() {
+            currentSubject = {
+                name: document.getElementById('ob-name').value.toUpperCase() || "UNKNOWN",
+                age: document.getElementById('ob-age').value || "--",
+                status: document.getElementById('ob-status').value.toUpperCase() || "---",
+                caseNumber: generateCaseNumber(),
+                startedAt: Date.now(),
+                turns: 0,
+                secret: null
+            };
+            document.getElementById('card-name').innerText = currentSubject.name;
+            document.getElementById('onboarding-overlay').style.display = 'none';
+
+            showLoading(true);
+            await new Promise(r => setTimeout(r, 2000));
+            showLoading(false);
+
+            resetDotScreen();
+            lastDrawnCells = [];
+            await fetch('/reset', { method: 'POST' });
+            initCamera();
+            typeEffect("Tell me, what is making you heavy", "");
+        }
+
+        async function initCamera() {
+            const video = document.getElementById('webcam');
+            const canvas = document.getElementById('canvas');
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+                video.srcObject = stream;
+                video.onloadedmetadata = () => {
+                    setTimeout(() => {
+                        canvas.width = video.videoWidth; 
+                        canvas.height = video.videoHeight;
+                        canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+                        const photoData = canvas.toDataURL('image/png');
+                        currentSubject.photoRaw = photoData;
+                        currentSubject.photo = photoData;
+                        document.getElementById('user-photo').src = photoData;
+                        applyPatientMatrixFilter(photoData, { vScale: 4, threshold: 40, outW: 260, outH: 230 }).then((filtered) => {
+                            currentSubject.photoFiltered = filtered;
+                            // Show filtered image in the test UI
+                            const userImg = document.getElementById('user-photo');
+                            if (userImg) userImg.src = filtered;
+                            // If final overlay is already up, update it too
+                            const finalImg = document.getElementById('final-photo');
+                            if (finalImg && document.getElementById('final-file-overlay')?.style?.display === 'flex') {
+                                finalImg.src = filtered;
+                            }
+                        });
+                        stream.getTracks().forEach(t => t.stop());
+                    }, 1000);
+                };
+            } catch (e) { document.getElementById('user-photo').alt = "NO_CAMERA"; }
+        }
+
+        function typeEffect(text, phaseClass, onComplete) {
+            stopTyping();
+            const myJob = jobId;
+
+            // 1) Delete previous text (restore dots) with a backspace effect
+            let delIdx = lastDrawnCells.length - 1;
+            if (delIdx >= 0) {
+                typingInterval = setInterval(() => {
+                    if (jobId !== myJob) return;
+                    if (delIdx < 0) {
+                        clearInterval(typingInterval);
+                        typingInterval = null;
+                        lastDrawnCells = [];
+                        // continue to typing below
+                        startTypingNew();
+                        return;
+                    }
+                    const cell = lastDrawnCells[delIdx--];
+                    clearCell(cell.col, cell.row);
+                    drawDotAtCell(cell.col, cell.row);
+                }, 10);
+            } else {
+                startTypingNew();
+            }
+
+            function startTypingNew() {
+                if (jobId !== myJob) return;
+
+                const start = pickRandomStart(text);
+                let col = start.startCol;
+                let row = start.startRow;
+                const chars = Array.from(text);
+                let i = 0;
+                const maxCol = grid.cols - 2;
+                const maxWordLen = Math.max(1, maxCol - start.startCol);
+
+                typingInterval = setInterval(() => {
+                    if (jobId !== myJob) return;
+
+                    if (i >= chars.length) {
+                        stopTyping();
+                        if (typeof onComplete === 'function') onComplete();
+                        return;
+                    }
+
+                    // Word-aware wrap: never split a word across lines (when possible)
+                    const prev = i > 0 ? chars[i - 1] : '\n';
+                    const isBoundary = (c) => c === ' ' || c === '\n' || c === '\t' || c === '\r' || c === '.' || c === ',' || c === ';' || c === ':' || c === ')' || c === '(' || c === ']' || c === '[';
+                    const atWordStart = isBoundary(prev);
+                    if (atWordStart && chars[i] !== ' ' && chars[i] !== '\n') {
+                        let wLen = 0;
+                        for (let j = i; j < chars.length; j++) {
+                            const chj = chars[j];
+                            if (chj === ' ' || chj === '\n') break;
+                            wLen += 1;
+                        }
+                        // If the word fits on a line but not in remaining space, wrap before it
+                        if (wLen > 0 && wLen <= maxWordLen && (col + wLen) > maxCol) {
+                            row += 1;
+                            col = start.startCol;
+                        }
+                    }
+
+                    const ch = chars[i++];
+                    if (ch === '\n') {
+                        row += 1;
+                        col = start.startCol;
+                        return;
+                    }
+
+                    // Wrap
+                    if (col >= maxCol) {
+                        row += 1;
+                        col = start.startCol;
+                    }
+
+                    // Stop if overflow
+                    if (row >= grid.rows - 3) {
+                        stopTyping();
+                        return;
+                    }
+
+                    // Spaces keep dots (don’t create “holes”)
+                    if (ch === ' ') {
+                        // Avoid leading spaces after wrap
+                        if (col === start.startCol) return;
+                        if (col >= maxCol) {
+                            row += 1;
+                            col = start.startCol;
+                            return;
+                        }
+                        col += 1;
+                        return;
+                    }
+
+                    // Replace dot with character
+                    drawChar(ch, col, row);
+                    lastDrawnCells.push({ col, row });
+                    col += 1;
+                }, 25);
+            }
+        }
+
+        function finalizeSession() {
+            // Keep old behavior for manual exits (not used by protocol termination now)
+            persistPatientRecord();
+            document.getElementById('final-photo').src = currentSubject.photoFiltered || currentSubject.photo;
+            document.getElementById('final-name').innerText = currentSubject.name;
+            document.getElementById('final-age').innerText = currentSubject.age;
+            document.getElementById('final-status').innerText = currentSubject.status;
+            setTimeout(() => { document.getElementById('final-file-overlay').style.display = 'flex'; }, 2000);
+        }
+
+        input.addEventListener('keypress', async (e) => {
+            if (chatLocked) return;
+            if (e.key === 'Enter' && input.value.trim() !== "") {
+                const txt = input.value; input.value = '';
+                if (!currentSubject.secret) currentSubject.secret = txt;
+                currentSubject.turns = (currentSubject.turns || 0) + 1;
+                userInputHistory.push(txt);
+                const res = await fetch('/chat', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text: txt}) });
+                const data = await res.json();
+                if (data.terminated || data.phase === 3) {
+                    assistantHistory.push(data.reply);
+                    persistPatientRecord();
+                    typeEffect(data.reply, "phase-3", () => {
+                    setTimeout(() => startTerminationSequence({ skipPersist: true }), 2000);
+                });
+                    return;
+                }
+                assistantHistory.push(data.reply);
+                typeEffect(data.reply, data.phase === 2 ? "phase-3" : "");
+            }
+        });
+
+        window.addEventListener('resize', () => { resizeDotCanvas(); syncTerminationOffset(); });
+        window.addEventListener('DOMContentLoaded', () => {
+            clearIntakeFields();
+            resizeDotCanvas();
+            syncTerminationOffset();
+
+            // Pre-intake boot/loading (same bar as session launch)
+            const onboarding = document.getElementById('onboarding-overlay');
+            if (onboarding) onboarding.style.display = 'none';
+            showLoading(true);
+            setTimeout(() => {
+                showLoading(false);
+                if (onboarding) onboarding.style.display = 'flex';
+                const first = document.getElementById('ob-name');
+                if (first) first.focus();
+            }, 2000);
+        });
+        window.addEventListener('pageshow', () => { clearIntakeFields(); });
+
+        // Safety: ensure canvas is sized even if DOMContentLoaded already fired
+        resizeDotCanvas();
+        syncTerminationOffset();
+
+        // Ensure termination button is visible when chat is active (e.g. after loading ends or refresh)
+        setTimeout(function ensureTerminationButtonVisible() {
+            const onboarding = document.getElementById('onboarding-overlay');
+            const loading = document.getElementById('loading-overlay');
+            const termBtn = document.getElementById('termination-btn');
+            if (!termBtn || document.body.classList.contains('termination-phase')) return;
+            const onboardingHidden = onboarding && onboarding.style.display === 'none';
+            const loadingHidden = !loading || loading.style.display !== 'flex';
+            if (onboardingHidden && loadingHidden) termBtn.style.display = 'block';
+        }, 3500);
+    </script>
+</body>
+</html>
